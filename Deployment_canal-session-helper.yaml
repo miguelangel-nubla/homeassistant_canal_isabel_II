@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canal-session-helper
+  namespace: homeassist
+  labels:
+    app: canal-session-helper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: canal-session-helper
+  template:
+    metadata:
+      labels:
+        app: canal-session-helper
+    spec:
+      containers:
+        - name: session-helper
+          image: 192.168.1.4:5000/canal-session-helper:latest
+          imagePullPolicy: Always
+          env:
+            - name: HA_URL
+              value: "http://192.168.1.245"
+            - name: HA_TOKEN
+              value: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiI3ODE3OThiOTUzYTA0NzU4ODhjYzg3ZGFkNWFhNjUyZCIsImlhdCI6MTc5NTg5Mzk5NywiZXhwIjoyMTExMjUzOTk3fQ.HRS-GWJZBzx5tJODa1Dh0MQO5GVrPsXwbWF25JMYdhc"
+            - name: VNC_PASSWORD
+              value: "change-me"
+            - name: TZ
+              value: "Europe/Madrid"
+          ports:
+            - containerPort: 6080
+              name: vnc
+          volumeMounts:
+            - name: canal-session-data
+              mountPath: /data
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+      volumes:
+        - name: canal-session-data
+          emptyDir: {}
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: canal-session-helper
+  namespace: homeassist
+spec:
+  selector:
+    app: canal-session-helper
+  ports:
+    - name: vnc
+      protocol: TCP
+      port: 6080
+      targetPort: 6080
+      nodePort: 30080  
+  #type: ClusterIP
+  type: NodePort
