@@ -139,6 +139,7 @@ The integration can estimate what the water costs by Canal's domestic tariff and
    | **Services Canal provides** | The services (aducción, distribución, alcantarillado, depuración) Canal bills. Untick those your town hall provides | All |
    | **Supplementary charges** | Sum of your town hall's supplementary charges per m³ (sewers, distribution), if any | 0 |
    | **VAT** | VAT rate | 10 % |
+   | **Discounts** | Those the bill shows Canal applies to you (see below) | None |
 
 3. In the Energy dashboard, edit the water source, choose **Use an entity tracking the total costs** and the statistic **Canal de Isabel II `<contract>` (€)**.
 
@@ -148,9 +149,26 @@ The billing periods are those of your bills: at every download the integration r
 
 The prices are those of [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), which sets them for every year from 1 June 2025 to 2030, and the rules those of [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): four consumption blocks every two months, adjusted to the real days of the period; the summer tariff of aducción (1 June to 30 September), which a period with days of both seasons splits by the days of each, as it does a change of prices on 1 January; the service charges by meter size and dwellings, prorated by days; and VAT. The service charges are spread evenly over the hours of each day, and each hour pays the price of the block the period has reached, so the hours that use the most are the dearest.
 
+#### Discounts
+
+You can tick the discounts of Orden 2107/2025 (provision five) that Canal has granted you, and that of [Orden 3922/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/10/07/BOCM-20251007-31.PDF) for the areas hit by the 2025 wildfires. They apply only to Canal's services, never to the town hall's supplementary charges:
+
+| Discount | What it takes off |
+|----------|-------------------|
+| **Large family, general category** (or a home of 5 to 7 people) | Block 2 at the price of block 1 and the first 10 m³ of block 3 at that of block 2; then 20 % of the rest of the variable part |
+| **Large family, special category** (or a home of more than 7 people) | Block 2 at the price of block 1, all of block 3 at that of block 2 and the first 20 m³ of block 4 at that of block 3; then 25 % |
+| **Social exemption** | The whole variable part of block 1 and half the service charges |
+| **Widow's pension** | Half the service charges |
+| **Squatted home** | The service charges and the whole variable part |
+| **Wildfire area** | 80 % of the prices per m³ (the order's general option) |
+
+They combine as the order says: the squatted home with no other, and the social exemption and the widow's pension not together. The household discounts apply only to a meter for one dwelling: on a meter for several, Canal shares them out by how many dwellings have the right, and that is not estimated. Nor is the consumption-savings discount, which depends on your consumption in earlier years.
+
+The order does not say whether the 10 and 20 m³ "al bimestre" of the large-family discount follow the days of the period as the block limits do; they are taken as written.
+
 It is an estimate, not the bill:
 
-- It is the published tariff: it applies no discounts (large family, social exemption, savings...) nor any of your contract.
+- It is the published tariff, with the discounts you tick: it does not know any private discount of your contract.
 - Until the current period's bill comes, its length is a guess (60 days), and with it the limits of the blocks.
 - The bill rounds each line to the cent and the consumption to whole m³; the estimate does not.
 - There is no cost before 1 June 2025.

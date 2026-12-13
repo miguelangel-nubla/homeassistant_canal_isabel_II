@@ -698,3 +698,31 @@ async def test_the_cost_needs_at_least_one_service(recorder_mock, hass, portal):
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"services": "services_required"}
+
+
+async def test_discounts_are_costed(recorder_mock, hass, portal):
+    entry = await setup_entry(hass)
+    await set_options(hass, entry, large_family="special", social_exemption=True, wildfire=True)
+    settings = TariffSettings(large_family="special", social_exemption=True, wildfire=True)
+    assert_costs(await cost_rows(hass), [10, 20, 30], settings)
+    assert entry.data["cost_built"] == settings.key()
+    assert entry.options["large_family"] == "special"
+    assert entry.options["widow_pension"] is False
+
+
+@pytest.mark.parametrize(
+    ("discounts", "error"),
+    [
+        ({"squatted": True, "wildfire": True}, "discounts_squatted_alone"),
+        ({"social_exemption": True, "widow_pension": True}, "discounts_exemption_or_widow"),
+        ({"large_family": "general", "dwellings": 3}, "discounts_one_dwelling"),
+    ],
+)
+async def test_discounts_that_do_not_go_together_are_refused(recorder_mock, hass, portal, discounts, error):
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**COST_OPTIONS, **discounts}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}

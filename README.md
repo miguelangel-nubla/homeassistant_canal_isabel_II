@@ -137,6 +137,7 @@ La integración puede estimar lo que cuesta el agua con la tarifa doméstica del
    | **Servicios que presta el Canal** | Los servicios (aducción, distribución, alcantarillado, depuración) que factura el Canal. Desmarca los que presta tu ayuntamiento | Todos |
    | **Cuotas suplementarias** | Suma de las cuotas suplementarias por m³ de tu ayuntamiento (alcantarillado, distribución), si las hay | 0 |
    | **IVA** | Tipo de IVA | 10 % |
+   | **Bonificaciones** | Las que la factura muestra que te aplica el Canal (ver abajo) | Ninguna |
 
 3. En el panel de Energía, edita la fuente de agua y, en los costes, elige la opción de una entidad que registra los costes totales y la estadística **Canal de Isabel II `<contrato>` (€)**.
 
@@ -146,9 +147,26 @@ Los periodos de facturación son los de tus facturas: en cada descarga la integr
 
 Los precios son los de la [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), que fija los de cada año desde el 1 de junio de 2025 hasta 2030, y las reglas las del [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): cuatro bloques de consumo cada dos meses, ajustados a los días reales del periodo; la tarifa de verano de la aducción (del 1 de junio al 30 de septiembre), que en un periodo con días de invierno y de verano se reparte según los días de cada uno, igual que un cambio de precios el 1 de enero; las cuotas de servicio según el calibre y las viviendas, prorrateadas por días; y el IVA. Las cuotas de servicio se reparten por igual entre todas las horas de cada día, y cada hora paga el precio del bloque en el que va el periodo, así que las horas en las que más se gasta son las más caras.
 
+#### Bonificaciones
+
+Se pueden marcar las bonificaciones de la Orden 2107/2025 (disposición quinta) que te haya concedido el Canal, y la de la [Orden 3922/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/10/07/BOCM-20251007-31.PDF) para las zonas afectadas por los incendios forestales de 2025. Solo se aplican a los servicios del Canal, nunca a las cuotas suplementarias del ayuntamiento:
+
+| Bonificación | Qué descuenta |
+|--------------|---------------|
+| **Familia numerosa, categoría general** (o vivienda de 5 a 7 personas) | El bloque 2 al precio del bloque 1 y los 10 primeros m³ del bloque 3 al del bloque 2; después, un 20 % del resto de la parte variable |
+| **Familia numerosa, categoría especial** (o vivienda de más de 7 personas) | El bloque 2 al precio del bloque 1, todo el bloque 3 al del bloque 2 y los 20 primeros m³ del bloque 4 al del bloque 3; después, un 25 % |
+| **Exención social** | Toda la parte variable del bloque 1 y la mitad de las cuotas de servicio |
+| **Pensión de viudedad** | La mitad de las cuotas de servicio |
+| **Vivienda ocupada** | Las cuotas de servicio y toda la parte variable |
+| **Zona de incendio forestal** | Un 80 % de los precios por m³ (la opción general de la orden) |
+
+Se combinan como dice la orden: la vivienda ocupada con ninguna otra, y la exención social y la pensión de viudedad no a la vez. Las de hogar solo se aplican con un contador de una vivienda: en un contador de varias, el Canal las reparte según cuántas viviendas tengan derecho, y eso no se estima. La bonificación por ahorro de consumo, que depende de tu consumo de años anteriores, tampoco.
+
+La orden no dice si los 10 y 20 m³ «al bimestre» de la familia numerosa se ajustan a los días del periodo como los límites de los bloques; se toman tal cual.
+
 Es una estimación, no la factura:
 
-- Es la tarifa publicada: no aplica bonificaciones (familia numerosa, exención social, ahorro de consumo...) ni descuentos de tu contrato.
+- Es la tarifa publicada, con las bonificaciones que marques: no conoce los descuentos particulares de tu contrato.
 - Hasta que llega la factura del periodo en curso, su duración es una suposición (60 días), y con ella los límites de los bloques.
 - La factura redondea cada línea al céntimo y el consumo a m³ enteros; la estimación no.
 - Antes del 1 de junio de 2025 no hay coste.

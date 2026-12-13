@@ -31,18 +31,23 @@ from .const import (
     CONF_CREDENTIALS_SET_AT,
     CONF_DOCUMENT,
     CONF_DWELLINGS,
+    CONF_LARGE_FAMILY,
     CONF_METER_MM,
     CONF_PASSWORD,
     CONF_PROFILE,
     CONF_SERVICES,
+    CONF_SOCIAL_EXEMPTION,
+    CONF_SQUATTED,
     CONF_SUPPLEMENT,
     CONF_VAT,
+    CONF_WIDOW_PENSION,
+    CONF_WILDFIRE,
     DEFAULT_NAME,
     DEFAULT_PROFILE,
     DOMAIN,
     PROFILES,
 )
-from .tariff import SERVICES, TariffSettings
+from .tariff import LARGE_FAMILY, SERVICES, TariffSettings, discount_conflict
 
 
 def _schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -80,6 +85,9 @@ def _number(minimum: float, maximum: float, step: Any, unit: str) -> NumberSelec
     )
 
 
+DISCOUNT_SWITCHES = (CONF_SOCIAL_EXEMPTION, CONF_WIDOW_PENSION, CONF_SQUATTED, CONF_WILDFIRE)
+
+
 def _options_schema(options: Mapping[str, Any]) -> vol.Schema:
     default = TariffSettings()
     return vol.Schema(
@@ -107,6 +115,19 @@ def _options_schema(options: Mapping[str, Any]) -> vol.Schema:
             vol.Required(CONF_VAT, default=options.get(CONF_VAT, default.vat_percent)): _number(
                 0, 30, 0.1, "%"
             ),
+            vol.Required(
+                CONF_LARGE_FAMILY, default=options.get(CONF_LARGE_FAMILY, default.large_family)
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(LARGE_FAMILY),
+                    mode=SelectSelectorMode.DROPDOWN,
+                    translation_key=CONF_LARGE_FAMILY,
+                )
+            ),
+            **{
+                vol.Required(key, default=bool(options.get(key, False))): BooleanSelector()
+                for key in DISCOUNT_SWITCHES
+            },
         }
     )
 
@@ -126,18 +147,23 @@ class OptionsFlow(OptionsFlowWithReload):
         if user_input is not None and not user_input.get(CONF_SERVICES):
             errors[CONF_SERVICES] = "services_required"
         elif user_input is not None:
-            return self.async_create_entry(
-                data={
-                    CONF_COST: bool(user_input[CONF_COST]),
-                    CONF_METER_MM: int(user_input[CONF_METER_MM]),
-                    CONF_DWELLINGS: int(user_input[CONF_DWELLINGS]),
-                    CONF_SERVICES: [
-                        service for service in SERVICES if service in user_input[CONF_SERVICES]
-                    ],
-                    CONF_SUPPLEMENT: float(user_input[CONF_SUPPLEMENT]),
-                    CONF_VAT: float(user_input[CONF_VAT]),
-                }
-            )
+            data = {
+                CONF_COST: bool(user_input[CONF_COST]),
+                CONF_METER_MM: int(user_input[CONF_METER_MM]),
+                CONF_DWELLINGS: int(user_input[CONF_DWELLINGS]),
+                CONF_SERVICES: [
+                    service for service in SERVICES if service in user_input[CONF_SERVICES]
+                ],
+                CONF_SUPPLEMENT: float(user_input[CONF_SUPPLEMENT]),
+                CONF_VAT: float(user_input[CONF_VAT]),
+                CONF_LARGE_FAMILY: user_input[CONF_LARGE_FAMILY],
+                **{key: bool(user_input[key]) for key in DISCOUNT_SWITCHES},
+            }
+            conflict = discount_conflict(TariffSettings.from_options(data))
+            if conflict:
+                errors["base"] = f"discounts_{conflict}"
+            else:
+                return self.async_create_entry(data=data)
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(

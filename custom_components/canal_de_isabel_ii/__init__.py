@@ -38,16 +38,11 @@ from .const import (
     CONF_COST_BUILT,
     CONF_CREDENTIALS_SET_AT,
     CONF_DOCUMENT,
-    CONF_DWELLINGS,
     CONF_HISTORY_IMPORTED,
     CONF_JSESSIONID,
-    CONF_METER_MM,
     CONF_PASSWORD,
     CONF_PROFILE,
-    CONF_SERVICES,
     CONF_SESSION_SET_AT,
-    CONF_SUPPLEMENT,
-    CONF_VAT,
     DEFAULT_PROFILE,
     DOMAIN,
     HELPER_DOCS_URL,
@@ -76,7 +71,7 @@ from .statistics import (
     async_stored_contracts,
 )
 from .invoice_parser import Periods
-from .tariff import PORTAL_TZ, PRICES, SERVICES, BillingPeriods, TariffSettings
+from .tariff import PORTAL_TZ, PRICES, BillingPeriods, TariffSettings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -307,14 +302,7 @@ def cost_settings(entry: ConfigEntry) -> Optional[TariffSettings]:
     options = entry.options
     if not options.get(CONF_COST):
         return None
-    default = TariffSettings()
-    return TariffSettings(
-        meter_mm=int(options.get(CONF_METER_MM, default.meter_mm)),
-        dwellings=int(options.get(CONF_DWELLINGS, default.dwellings)),
-        supplement_per_m3=float(options.get(CONF_SUPPLEMENT, default.supplement_per_m3)),
-        vat_percent=float(options.get(CONF_VAT, default.vat_percent)),
-        services=tuple(options.get(CONF_SERVICES, SERVICES)),
-    )
+    return TariffSettings.from_options(options)
 
 
 def billing_periods(entry: ConfigEntry, contract: str) -> BillingPeriods:

@@ -29,6 +29,27 @@ How a bill is made up, for a domestic supply:
 - Some town halls add a supplementary charge per m³.
 - VAT on all of it.
 
+Discounts (Orden 2107/2025, "Quinto"; Orden 3922/2025 for wildfires), for a
+supply to a single dwelling, and only on Canal's own services, never on the
+town hall's supplements:
+
+- Large family or household, general (1.1.1, 1.1.3): block 2 at the price of
+  block 1 and the first 10 m³ of block 3 at that of block 2; then 20 % off
+  the rest of the variable part. Special (1.1.2, 1.1.3): block 2 at the
+  price of block 1, all of block 3 at that of block 2 and the first 20 m³ of
+  block 4 at that of block 3; then 25 % off. The order's tables of prices
+  to discount are exactly those differences between blocks.
+- Social exemption (2.1): the variable part of block 1 free, and half the
+  service charges.
+- Widow's pension (4.1): half the service charges.
+- Squatted home (5.2): the service charges and the variable part free.
+- Wildfire (Orden 3922/2025): 80 % off the prices per m³.
+- Which can be combined is in point 7 (discount_conflict).
+
+The order does not say whether the 10 and 20 m³ of the large-family
+discount ("al bimestre") follow the length of the period as the block
+limits do; they are taken as they are written.
+
 The billing periods are the real ones, read from the bills the portal lists
 (invoice_parser.py). The period after the last bill is not over yet: it is
 taken to last 60 days, and worked out again when its bill comes. Without any
@@ -49,7 +70,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 Blocks = Tuple[float, float, float, float]
@@ -175,6 +196,24 @@ SERVICES: Tuple[str, ...] = (ADUCCION, DISTRIBUCION, ALCANTARILLADO, DEPURACION)
 # Meter size taken for each dwelling of a meter that supplies several.
 PLURIVIVIENDA_MM = 15
 
+# Large family or household (Orden 2107/2025, point 1).
+NO_LARGE_FAMILY = "none"
+LARGE_FAMILY_GENERAL = "general"
+LARGE_FAMILY_SPECIAL = "special"
+LARGE_FAMILY = (NO_LARGE_FAMILY, LARGE_FAMILY_GENERAL, LARGE_FAMILY_SPECIAL)
+# m³ of block 3 (general) and of block 4 (special) charged at the price of
+# the block before, and what is then taken off the rest of the variable part.
+LARGE_FAMILY_GENERAL_M3 = 10
+LARGE_FAMILY_SPECIAL_M3 = 20
+LARGE_FAMILY_OFF = {LARGE_FAMILY_GENERAL: 0.20, LARGE_FAMILY_SPECIAL: 0.25}
+# Of the prices per m³, what a wildfire takes off (Orden 3922/2025).
+WILDFIRE_OFF = 0.80
+
+# Why a set of discounts cannot be had together, for the options form.
+CONFLICT_SQUATTED = "squatted_alone"
+CONFLICT_EXEMPTION_WIDOW = "exemption_or_widow"
+CONFLICT_SEVERAL_DWELLINGS = "one_dwelling"
+
 
 @dataclass(frozen=True)
 class TariffSettings:
@@ -189,6 +228,12 @@ class TariffSettings:
     vat_percent: float = 10.0
     # The services Canal provides and bills, in SERVICES order.
     services: Tuple[str, ...] = SERVICES
+    # Discounts.
+    large_family: str = NO_LARGE_FAMILY
+    social_exemption: bool = False
+    widow_pension: bool = False
+    squatted: bool = False
+    wildfire: bool = False
 
     def __post_init__(self) -> None:
         # Always in the same order, whatever order they were given in, so
@@ -201,8 +246,64 @@ class TariffSettings:
         """Changes whenever the costs worked out with these settings would."""
         return (
             f"{TARIFF_SOURCE}|r{RULES}|{self.meter_mm}|{self.dwellings}|"
-            f"{self.supplement_per_m3:g}|{self.vat_percent:g}|{','.join(self.services)}"
+            f"{self.supplement_per_m3:g}|{self.vat_percent:g}|{','.join(self.services)}|"
+            f"{self.large_family}|{int(self.social_exemption)}{int(self.widow_pension)}"
+            f"{int(self.squatted)}{int(self.wildfire)}"
         )
+
+    @classmethod
+    def from_options(cls, options: Mapping[str, Any]) -> "TariffSettings":
+        """The settings in an entry's options, which use the names of the fields."""
+        default = cls()
+        return cls(
+            meter_mm=int(options.get("meter_mm", default.meter_mm)),
+            dwellings=int(options.get("dwellings", default.dwellings)),
+            supplement_per_m3=float(options.get("supplement_per_m3", default.supplement_per_m3)),
+            vat_percent=float(options.get("vat_percent", default.vat_percent)),
+            services=tuple(options.get("services", default.services)),
+            large_family=str(options.get("large_family", default.large_family)),
+            social_exemption=bool(options.get("social_exemption", False)),
+            widow_pension=bool(options.get("widow_pension", False)),
+            squatted=bool(options.get("squatted", False)),
+            wildfire=bool(options.get("wildfire", False)),
+        )
+
+    def service_share(self) -> float:
+        """The part of the service charges that is paid."""
+        if self.squatted:
+            return 0.0
+        if self.social_exemption or self.widow_pension:
+            return 0.5
+        return 1.0
+
+
+def discount_conflict(settings: TariffSettings) -> Optional[str]:
+    """Why the discounts chosen cannot be had together. None if they can.
+
+    Orden 2107/2025, point 7: the squatted home goes with no other; the
+    social exemption and the widow's pension do not go together. The
+    discounts for households apply here only to a meter for one dwelling:
+    for several, they go by how many of them have the right (1.2, 2.2, 4.2,
+    5.3).
+    """
+    household = (
+        settings.large_family != NO_LARGE_FAMILY
+        or settings.social_exemption
+        or settings.widow_pension
+        or settings.squatted
+    )
+    if settings.squatted and (
+        settings.large_family != NO_LARGE_FAMILY
+        or settings.social_exemption
+        or settings.widow_pension
+        or settings.wildfire
+    ):
+        return CONFLICT_SQUATTED
+    if settings.social_exemption and settings.widow_pension:
+        return CONFLICT_EXEMPTION_WIDOW
+    if household and settings.dwellings > 1:
+        return CONFLICT_SEVERAL_DWELLINGS
+    return None
 
 
 def prices_on(day: date) -> Optional[Prices]:
@@ -248,7 +349,10 @@ def service_charge(prices: Prices, settings: TariffSettings, days: float) -> flo
 
 
 def block_prices(prices: Prices, settings: TariffSettings, summer: bool) -> Blocks:
-    """€/m³ of each block, every service billed and the supplements added, no VAT."""
+    """€/m³ of each block, every service billed by Canal, no VAT.
+
+    The town hall's supplements are not in it: no discount touches them.
+    """
     tables = {
         ADUCCION: prices.aduccion_summer if summer else prices.aduccion_winter,
         DISTRIBUCION: prices.distribucion,
@@ -256,21 +360,64 @@ def block_prices(prices: Prices, settings: TariffSettings, summer: bool) -> Bloc
         DEPURACION: prices.depuracion,
     }
     return tuple(  # type: ignore[return-value]
-        sum(tables[service][block] for service in settings.services) + settings.supplement_per_m3
-        for block in range(4)
+        sum(tables[service][block] for service in settings.services) for block in range(4)
     )
 
 
-def charge_between(
-    rates: Blocks, limits: Tuple[int, int, int], before_m3: float, after_m3: float
-) -> float:
+# (from m³, to m³, €/m³) of a period's consumption.
+Segment = Tuple[float, float, float]
+
+
+def segments(rates: Blocks, limits: Tuple[int, int, int], settings: TariffSettings) -> List[Segment]:
+    """What each m³ of a period costs, its discounts applied, no VAT.
+
+    rates: €/m³ of the four blocks for the period, limits: where blocks 1-3
+    end. The town hall's supplements are not in it.
+    """
+    one, two, three = (float(limit) for limit in limits)
+    if settings.large_family == LARGE_FAMILY_SPECIAL:
+        parts = [
+            (0.0, one, rates[0]),
+            (one, two, rates[0]),
+            (two, three, rates[1]),
+            (three, three + LARGE_FAMILY_SPECIAL_M3, rates[2]),
+            (three + LARGE_FAMILY_SPECIAL_M3, math.inf, rates[3]),
+        ]
+    elif settings.large_family == LARGE_FAMILY_GENERAL:
+        cheap = min(two + LARGE_FAMILY_GENERAL_M3, three)
+        parts = [
+            (0.0, one, rates[0]),
+            (one, two, rates[0]),
+            (two, cheap, rates[1]),
+            (cheap, three, rates[2]),
+            (three, math.inf, rates[3]),
+        ]
+    else:
+        parts = [
+            (0.0, one, rates[0]),
+            (one, two, rates[1]),
+            (two, three, rates[2]),
+            (three, math.inf, rates[3]),
+        ]
+    factor = 1 - LARGE_FAMILY_OFF.get(settings.large_family, 0.0)
+    if settings.wildfire:
+        factor *= 1 - WILDFIRE_OFF
+    if settings.squatted:
+        factor = 0.0
+    return [
+        (low, high, 0.0 if settings.social_exemption and high <= one else price * factor)
+        for low, high, price in parts
+        if high > low
+    ]
+
+
+def charge_between(parts: List[Segment], before_m3: float, after_m3: float) -> float:
     """What the m³ between before_m3 and after_m3 of a period cost, no VAT."""
-    edges = (0.0, *map(float, limits), math.inf)
     total = 0.0
-    for block in range(4):
-        m3 = max(0.0, min(after_m3, edges[block + 1]) - max(before_m3, edges[block]))
+    for low, high, price in parts:
+        m3 = max(0.0, min(after_m3, high) - max(before_m3, low))
         if m3:
-            total += m3 * rates[block]
+            total += m3 * price
     return total
 
 
@@ -419,8 +566,7 @@ def hourly_costs(
 
     costs: Dict[datetime, float] = {}
     period: Optional[Period] = None
-    rates: Optional[Blocks] = None
-    limits: Tuple[int, int, int] = (0, 0, 0)
+    parts: List[Segment] = []
     used_m3 = 0.0
     day: Optional[date] = None
     per_hour_fixed = 0.0
@@ -433,16 +579,22 @@ def hourly_costs(
                 day = local_day
                 # A day's share of the 60-day service charges, over its
                 # 23, 24 or 25 hours.
-                per_hour_fixed = service_charge(prices, settings, 1) / _hours_between(
-                    day, day + timedelta(days=1), zone
+                per_hour_fixed = (
+                    service_charge(prices, settings, 1)
+                    * settings.service_share()
+                    / _hours_between(day, day + timedelta(days=1), zone)
                 )
                 this_period = periods.containing(day)
                 if this_period != period:
                     period, used_m3 = this_period, 0.0
                     rates = period_rates(this_period, settings)
-                    limits = block_limits(this_period.days, settings.dwellings)
+                    parts = (
+                        segments(rates, block_limits(this_period.days, settings.dwellings), settings)
+                        if rates
+                        else []
+                    )
             m3 = (liters.get(hour) or 0.0) / 1000
-            variable = charge_between(rates, limits, used_m3, used_m3 + m3) if rates else 0.0
+            variable = charge_between(parts, used_m3, used_m3 + m3) + m3 * settings.supplement_per_m3
             used_m3 += m3
             costs[hour] = (per_hour_fixed + variable) * vat
         hour += timedelta(hours=1)

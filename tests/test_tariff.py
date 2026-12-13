@@ -13,14 +13,18 @@ from tariff import (
     BillingPeriods,
     Period,
     TariffSettings,
+    LARGE_FAMILY_GENERAL,
+    LARGE_FAMILY_SPECIAL,
     block_limits,
     block_prices,
     calendar_period,
     charge_between,
+    discount_conflict,
     hourly_costs,
     period_rates,
     period_start,
     prices_on,
+    segments,
     service_charge,
 )
 
@@ -40,8 +44,9 @@ def bill(period, m3, settings=DEFAULT):
     """
     fixed = sum(service_charge(prices_on(day), settings, 1) for day in period.dates())
     rates = period_rates(period, settings)
-    variable = charge_between(rates, block_limits(period.days, settings.dwellings), 0, m3)
-    return (fixed + variable) * (1 + settings.vat_percent / 100)
+    parts = segments(rates, block_limits(period.days, settings.dwellings), settings)
+    variable = charge_between(parts, 0, m3) + m3 * settings.supplement_per_m3
+    return (fixed * settings.service_share() + variable) * (1 + settings.vat_percent / 100)
 
 
 def winter_bill(start, m3, settings=DEFAULT):
@@ -277,7 +282,12 @@ def test_settings_change_the_charges():
     assert service_charge(prices, big, 60) == pytest.approx(
         (0.0188 + 0.0085) * (400 + 225) + 1.1353 + 3.3281
     )
-    assert block_prices(prices, big, False)[0] == pytest.approx(WINTER_2026[0] + 0.1)
+    assert block_prices(prices, big, False)[0] == pytest.approx(WINTER_2026[0])
+    plain = TariffSettings(meter_mm=20)
+    start = date(2026, 2, 1)
+    assert winter_bill(start, 30, big) - winter_bill(start, 30, plain) == pytest.approx(
+        30 * 0.1 * 1.1
+    )
     assert big.key() != DEFAULT.key()
     assert TariffSettings().key() == DEFAULT.key()
 
@@ -299,3 +309,168 @@ def test_services_the_town_hall_provides_are_left_out():
     assert supply_only.key() != DEFAULT.key()
     assert TariffSettings(services=(DEPURACION, ALCANTARILLADO, DISTRIBUCION, ADUCCION)) == DEFAULT
     assert DEFAULT.services == SERVICES
+
+
+# --- Discounts (Orden 2107/2025, "Quinto"; Orden 3922/2025) -----------------
+
+
+# Canal's leaflet, a two-month bill for a 15 mm meter with and without each
+# discount, rounded to the euro, VAT included.
+def test_matches_the_leaflets_large_family_example_with_2025_prices():
+    general = TariffSettings(large_family=LARGE_FAMILY_GENERAL)
+    assert round(winter_bill(date(2025, 10, 1), 50, general)) == 61
+
+
+def test_matches_the_leaflets_social_exemption_example():
+    exemption = TariffSettings(social_exemption=True)
+    assert round(winter_bill(date(2026, 2, 1), 20, exemption)) == 9
+
+
+def test_matches_the_leaflets_widow_pension_example():
+    widow = TariffSettings(widow_pension=True)
+    assert round(winter_bill(date(2026, 2, 1), 7, widow)) == 16
+
+
+# The order's tables of the large-family discount for 2026, €/m³ by service:
+# the price taken off block 2, block 3 and block 4.
+LARGE_FAMILY_TABLES_2026 = {
+    (ADUCCION, False): (0.3140, 0.9913, 0.2430),
+    (ADUCCION, True): (0.4708, 1.6446, 0.3645),
+    (DISTRIBUCION, False): (0.0993, 0.3765, 0.0926),
+    (ALCANTARILLADO, False): (0.0217, 0.0434, 0.0272),
+    (DEPURACION, False): (0.0770, 0.2610, 0.1002),
+}
+
+
+@pytest.mark.parametrize(("service", "summer"), list(LARGE_FAMILY_TABLES_2026))
+def test_the_orders_large_family_tables_are_the_differences_between_blocks(service, summer):
+    rates = block_prices(prices_on(date(2026, 1, 1)), TariffSettings(services=(service,)), summer)
+    differences = tuple(round(rates[k] - rates[k - 1], 4) for k in (1, 2, 3))
+    assert differences == LARGE_FAMILY_TABLES_2026[(service, summer)]
+
+
+def test_general_large_family_moves_block_2_and_10_m3_of_block_3_down_then_takes_20_percent():
+    rates = (1.0, 2.0, 3.0, 4.0)
+    general = TariffSettings(large_family=LARGE_FAMILY_GENERAL)
+    parts = segments(rates, (20, 40, 60), general)
+    assert charge_between(parts, 0, 40) == pytest.approx(40 * 1.0 * 0.8)
+    assert charge_between(parts, 40, 50) == pytest.approx(10 * 2.0 * 0.8)
+    assert charge_between(parts, 50, 60) == pytest.approx(10 * 3.0 * 0.8)
+    assert charge_between(parts, 60, 70) == pytest.approx(10 * 4.0 * 0.8)
+
+
+def test_special_large_family_moves_three_blocks_down_then_takes_25_percent():
+    rates = (1.0, 2.0, 3.0, 4.0)
+    special = TariffSettings(large_family=LARGE_FAMILY_SPECIAL)
+    parts = segments(rates, (20, 40, 60), special)
+    assert charge_between(parts, 0, 40) == pytest.approx(40 * 1.0 * 0.75)
+    assert charge_between(parts, 40, 60) == pytest.approx(20 * 2.0 * 0.75)
+    assert charge_between(parts, 60, 80) == pytest.approx(20 * 3.0 * 0.75)
+    assert charge_between(parts, 80, 90) == pytest.approx(10 * 4.0 * 0.75)
+
+
+def test_large_family_with_short_block_3_does_not_reach_block_4():
+    # Block 3 of a 20-day period is 7 m³: fewer than the 10 m³ moved down.
+    general = TariffSettings(large_family=LARGE_FAMILY_GENERAL)
+    parts = segments((1.0, 2.0, 3.0, 4.0), block_limits(20, 1), general)
+    assert block_limits(20, 1) == (7, 13, 20)
+    assert charge_between(parts, 13, 20) == pytest.approx(7 * 2.0 * 0.8)
+    assert charge_between(parts, 20, 21) == pytest.approx(4.0 * 0.8)
+
+
+def test_social_exemption_frees_block_1_and_halves_the_service_charges():
+    exemption = TariffSettings(social_exemption=True)
+    start = date(2026, 2, 1)
+    assert winter_bill(start, 0, exemption) == pytest.approx(winter_bill(start, 0) / 2)
+    assert winter_bill(start, 20, exemption) == pytest.approx(winter_bill(start, 0) / 2)
+    assert winter_bill(start, 25, exemption) - winter_bill(start, 20, exemption) == pytest.approx(
+        winter_bill(start, 25) - winter_bill(start, 20)
+    )
+
+
+def test_widow_pension_halves_only_the_service_charges():
+    widow = TariffSettings(widow_pension=True)
+    start = date(2026, 2, 1)
+    fixed = winter_bill(start, 0)
+    assert winter_bill(start, 30, widow) == pytest.approx(winter_bill(start, 30) - fixed / 2)
+
+
+def test_a_squatted_home_pays_only_the_town_halls_supplements():
+    squatted = TariffSettings(squatted=True, supplement_per_m3=0.2)
+    assert winter_bill(date(2026, 2, 1), 30, squatted) == pytest.approx(30 * 0.2 * 1.1)
+
+
+def test_wildfire_takes_80_percent_off_the_prices_per_m3_only():
+    wildfire = TariffSettings(wildfire=True, supplement_per_m3=0.2)
+    plain = TariffSettings(supplement_per_m3=0.2)
+    start = date(2026, 2, 1)
+    fixed = winter_bill(start, 0)
+    canal = winter_bill(start, 50) - fixed
+    assert winter_bill(start, 50, wildfire) == pytest.approx(fixed + canal * 0.2 + 50 * 0.2 * 1.1)
+    assert winter_bill(start, 50, plain) == pytest.approx(fixed + canal + 50 * 0.2 * 1.1)
+
+
+def test_wildfire_adds_to_the_large_family_discount():
+    both = TariffSettings(large_family=LARGE_FAMILY_GENERAL, wildfire=True)
+    general = TariffSettings(large_family=LARGE_FAMILY_GENERAL)
+    start = date(2026, 2, 1)
+    fixed = winter_bill(start, 0)
+    assert winter_bill(start, 50, both) - fixed == pytest.approx(
+        (winter_bill(start, 50, general) - fixed) * 0.2
+    )
+
+
+def test_discounts_change_the_key():
+    keys = {
+        TariffSettings(**change).key()
+        for change in (
+            {},
+            {"large_family": LARGE_FAMILY_GENERAL},
+            {"large_family": LARGE_FAMILY_SPECIAL},
+            {"social_exemption": True},
+            {"widow_pension": True},
+            {"squatted": True},
+            {"wildfire": True},
+        )
+    }
+    assert len(keys) == 7
+
+
+@pytest.mark.parametrize(
+    ("change", "conflict"),
+    [
+        ({}, None),
+        ({"large_family": LARGE_FAMILY_SPECIAL, "social_exemption": True, "wildfire": True}, None),
+        ({"large_family": LARGE_FAMILY_GENERAL, "widow_pension": True}, None),
+        ({"wildfire": True, "dwellings": 4}, None),
+        ({"squatted": True}, None),
+        ({"squatted": True, "wildfire": True}, "squatted_alone"),
+        ({"squatted": True, "large_family": LARGE_FAMILY_GENERAL}, "squatted_alone"),
+        ({"social_exemption": True, "widow_pension": True}, "exemption_or_widow"),
+        ({"social_exemption": True, "dwellings": 2}, "one_dwelling"),
+        ({"large_family": LARGE_FAMILY_GENERAL, "dwellings": 2}, "one_dwelling"),
+    ],
+)
+def test_which_discounts_go_together(change, conflict):
+    assert discount_conflict(TariffSettings(**change)) == conflict
+
+
+def test_settings_from_options():
+    options = {
+        "meter_mm": 20,
+        "dwellings": 1,
+        "supplement_per_m3": 0.1,
+        "vat_percent": 10,
+        "services": ["aduccion"],
+        "large_family": "special",
+        "wildfire": True,
+    }
+    settings = TariffSettings.from_options(options)
+    assert settings == TariffSettings(
+        meter_mm=20,
+        supplement_per_m3=0.1,
+        services=(ADUCCION,),
+        large_family=LARGE_FAMILY_SPECIAL,
+        wildfire=True,
+    )
+    assert TariffSettings.from_options({}) == DEFAULT

@@ -32,6 +32,12 @@ CONF_SUPPLEMENT = "supplement_per_m3"
 CONF_VAT = "vat_percent"
 # The services Canal provides where the supply is (tariff.SERVICES).
 CONF_SERVICES = "services"
+# Discounts (tariff.TariffSettings). The options use the names of its fields.
+CONF_LARGE_FAMILY = "large_family"
+CONF_SOCIAL_EXEMPTION = "social_exemption"
+CONF_WIDOW_PENSION = "widow_pension"
+CONF_SQUATTED = "squatted"
+CONF_WILDFIRE = "wildfire"
 # The key (TariffSettings.key) of the settings and prices the stored costs
 # were worked out with. Any other key works them out again.
 CONF_COST_BUILT = "cost_built"

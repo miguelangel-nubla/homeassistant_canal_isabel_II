@@ -46,26 +46,39 @@
     "step": {
       "init": {
         "title": "Cost of the water",
-        "description": "Estimates what the water costs, hour by hour, by Canal de Isabel II's domestic tariff, and stores it, for the Energy dashboard, in the statistic «Canal de Isabel II» followed by the contract number and (€). The details are on your bill. Saving works out the whole history again.\n\nIt is an estimate: the billing periods are those of your bills, read from the portal, and the current one is taken to last 60 days until its bill comes; no discounts are applied.",
+        "description": "Estimates what the water costs, hour by hour, by Canal de Isabel II's domestic tariff, and stores it, for the Energy dashboard, in the statistic «Canal de Isabel II» followed by the contract number and (€). The details are on your bill. Saving works out the whole history again.\n\nIt is an estimate: the billing periods are those of your bills, read from the portal, and the current one is taken to last 60 days until its bill comes. Discounts are those of the published tariff: the bill shows the ones Canal has granted you.",
         "data": {
           "cost": "Estimate the cost",
           "meter_mm": "Meter size",
           "dwellings": "Number of dwellings",
           "services": "Services Canal provides",
           "supplement_per_m3": "Supplementary charges",
-          "vat_percent": "VAT"
+          "vat_percent": "VAT",
+          "large_family": "Large family",
+          "social_exemption": "Social exemption",
+          "widow_pension": "Widow's pension",
+          "squatted": "Squatted home",
+          "wildfire": "Wildfire area"
         },
         "data_description": {
           "meter_mm": "The meter's «Diámetro» or «Calibre» printed on the bill.",
           "dwellings": "Dwellings, premises and common uses the meter supplies. For a home with a meter of its own, 1.",
           "services": "The services billed by Canal de Isabel II on your bill. Where the town hall provides one of them (it bills it itself, or Canal bills it as a supplementary charge), untick it.",
           "supplement_per_m3": "If the bill has supplementary charges per m³ from your town hall (for sewers or distribution), their sum. Otherwise 0.",
-          "vat_percent": "The VAT rate of water."
+          "vat_percent": "The VAT rate of water.",
+          "large_family": "Large family, or a home lived in by 5 to 7 people (general) or by more than 7 (special).",
+          "social_exemption": "Discount for households on low incomes: block 1 free and half the service charges.",
+          "widow_pension": "Discount for a widow's pension: half the service charges. Not with the social exemption.",
+          "squatted": "The home is occupied without the owner's consent: Canal's charges are not paid. With no other discount.",
+          "wildfire": "Homes in an area hit by the 2025 wildfires (Orden 3922/2025): 80 % off the prices per m³."
         }
       }
     },
     "error": {
-      "services_required": "Tick at least one service."
+      "services_required": "Tick at least one service.",
+      "discounts_squatted_alone": "The squatted home discount goes with no other.",
+      "discounts_exemption_or_widow": "The social exemption and the widow's pension cannot be had together.",
+      "discounts_one_dwelling": "The discounts for households apply here only to a meter for one dwelling."
     }
   },
   "selector": {
@@ -83,6 +96,13 @@
         "distribucion": "Distribución (distribution)",
         "alcantarillado": "Alcantarillado (sewers)",
         "depuracion": "Depuración (treatment)"
+      }
+    },
+    "large_family": {
+      "options": {
+        "none": "None",
+        "general": "General category",
+        "special": "Special category"
       }
     }
   },
