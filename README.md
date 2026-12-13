@@ -21,6 +21,7 @@ Por cada contrato de la cuenta, en el dispositivo `Canal de Isabel II <contrato>
 | Qué | Para qué |
 |-----|----------|
 | Estadística horaria `canal_de_isabel_ii:consumption_<contrato>` | Histórico de consumo en litros, hora a hora. Es la que se añade al panel de Energía. |
+| Estadística horaria `canal_de_isabel_ii:cost_<contrato>` | Lo que cuesta ese consumo en euros, estimado con la tarifa. Solo si activas el [coste](#coste). |
 | **Lectura del contador** | Lectura absoluta en m³, la cifra que aparece en la factura. |
 | **Consumo del último día** | Litros del último día que el Canal ha publicado completo. La fecha va en el atributo `date`. |
 | **Caudal mínimo del último día** | Los litros de la hora más tranquila de ese día. En una casa sin fugas es 0. |
@@ -121,6 +122,33 @@ Nada de esto es una garantía. La integración depende de una página web que no
 En la configuración del panel de Energía (**Ajustes > Paneles > Energía**), en **Consumo de agua**, pulsa **Añadir fuente de agua** y elige la estadística **Canal de Isabel II `<contrato>`**.
 
 Cada importación continúa la serie guardada, así que volver a descargar las mismas horas no duplica ni descuadra nada.
+
+### Coste
+
+La integración puede estimar lo que cuesta el agua con la tarifa doméstica del Canal y guardarlo, hora a hora, en la estadística **Canal de Isabel II `<contrato>` (€)**. Está desactivado por defecto. Para activarlo:
+
+1. En **Ajustes > Dispositivos y servicios > Canal de Isabel II**, pulsa **Configurar**.
+2. Marca **Estimar el coste** y rellena los datos de tu factura:
+
+   | Dato | Dónde está en la factura | Si no lo sabes |
+   |------|--------------------------|----------------|
+   | **Calibre del contador** | «Diámetro» o «Calibre», en mm | 15 |
+   | **Número de viviendas** | Viviendas, locales y usos comunes que abastece el contador | 1 |
+   | **Cuotas suplementarias** | Suma de las cuotas suplementarias por m³ de tu ayuntamiento (alcantarillado, distribución), si las hay | 0 |
+   | **IVA** | Tipo de IVA | 10 % |
+
+3. En el panel de Energía, edita la fuente de agua y, en los costes, elige la opción de una entidad que registra los costes totales y la estadística **Canal de Isabel II `<contrato>` (€)**.
+
+El coste se calcula a partir del consumo ya guardado, sin descargar nada más: al activarlo se calcula todo el histórico, y cada descarga añade lo nuevo. Si cambias los datos, el histórico se recalcula entero.
+
+Los precios son los de la [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), que fija los de cada año desde el 1 de junio de 2025 hasta 2030, y las reglas las del [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): cuatro bloques de consumo cada dos meses, la tarifa de verano (del 1 de junio al 30 de septiembre), las cuotas de servicio según el calibre y las viviendas, y el IVA. Las cuotas de servicio se reparten por igual entre todas las horas, y cada hora paga el precio del bloque en el que va el periodo, así que las horas en las que más se gasta son las más caras.
+
+Es una estimación, no la factura:
+
+- El Canal lee el contador cada dos meses más o menos, en fechas suyas. La integración toma como periodos de facturación pares de meses naturales (enero-febrero, marzo-abril...), así que el reparto entre una factura y la siguiente puede no coincidir.
+- No aplica bonificaciones (familia numerosa, exención social, ahorro de consumo...).
+- Es la tarifa de un contador que abastece a viviendas con su propio contador o a una sola. En una finca con un único contador para varias viviendas, la cuota de servicio es algo distinta.
+- Antes del 1 de junio de 2025 no hay coste.
 
 > [!IMPORTANT]
 > **Si actualizas desde 2026.11.9 o anterior:** las horas se guardaban una hora tarde. El Canal etiqueta cada hora con el momento en que termina (la fila «00» de hoy es la última hora de ayer) y la integración la tomaba por el momento en que empieza. Al actualizar, el histórico guardado se mueve una hora atrás él solo, una única vez; los litros y los totales no cambian, pero el reparto por días sí: la última hora de cada día vuelve a su día.

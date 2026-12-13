@@ -9,8 +9,13 @@ from typing import Any, Dict, Mapping, Optional
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -22,15 +27,21 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     BASE_URL,
+    CONF_COST,
     CONF_CREDENTIALS_SET_AT,
     CONF_DOCUMENT,
+    CONF_DWELLINGS,
+    CONF_METER_MM,
     CONF_PASSWORD,
     CONF_PROFILE,
+    CONF_SUPPLEMENT,
+    CONF_VAT,
     DEFAULT_NAME,
     DEFAULT_PROFILE,
     DOMAIN,
     PROFILES,
 )
+from .tariff import TariffSettings
 
 
 def _schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -60,10 +71,71 @@ def _credentials(user_input: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _number(minimum: float, maximum: float, step: Any, unit: str) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=minimum, max=maximum, step=step, unit_of_measurement=unit, mode=NumberSelectorMode.BOX
+        )
+    )
+
+
+def _options_schema(options: Mapping[str, Any]) -> vol.Schema:
+    default = TariffSettings()
+    return vol.Schema(
+        {
+            vol.Required(CONF_COST, default=options.get(CONF_COST, False)): BooleanSelector(),
+            vol.Required(
+                CONF_METER_MM, default=options.get(CONF_METER_MM, default.meter_mm)
+            ): _number(10, 150, 1, "mm"),
+            vol.Required(
+                CONF_DWELLINGS, default=options.get(CONF_DWELLINGS, default.dwellings)
+            ): _number(1, 500, 1, ""),
+            vol.Required(
+                CONF_SUPPLEMENT, default=options.get(CONF_SUPPLEMENT, default.supplement_per_m3)
+            ): _number(0, 10, "any", "€/m³"),
+            vol.Required(CONF_VAT, default=options.get(CONF_VAT, default.vat_percent)): _number(
+                0, 30, 0.1, "%"
+            ),
+        }
+    )
+
+
+class OptionsFlow(OptionsFlowWithReload):
+    """The estimate of what the water costs.
+
+    Saving reloads the entry, which works the costs out again for the
+    consumption already stored.
+    """
+
+    async def async_step_init(
+        self, user_input: Optional[Dict[str, Any]] = None
+    ) -> ConfigFlowResult:
+        """Turn the estimate on or off and describe the supply."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={
+                    CONF_COST: bool(user_input[CONF_COST]),
+                    CONF_METER_MM: int(user_input[CONF_METER_MM]),
+                    CONF_DWELLINGS: int(user_input[CONF_DWELLINGS]),
+                    CONF_SUPPLEMENT: float(user_input[CONF_SUPPLEMENT]),
+                    CONF_VAT: float(user_input[CONF_VAT]),
+                }
+            )
+        return self.async_show_form(
+            step_id="init", data_schema=_options_schema(self.config_entry.options)
+        )
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Canal de Isabel II."""
 
     VERSION = 2
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """The estimate of what the water costs."""
+        return OptionsFlow()
 
     def __init__(self) -> None:
         self._refusal = ""

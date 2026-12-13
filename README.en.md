@@ -23,6 +23,7 @@ For each contract of the account, on the device `Canal de Isabel II <contract>`:
 | What | What for |
 |------|----------|
 | Hourly statistic `canal_de_isabel_ii:consumption_<contract>` | History of consumption in liters, hour by hour. It is the one to add to the Energy dashboard. |
+| Hourly statistic `canal_de_isabel_ii:cost_<contract>` | What that consumption costs in euros, estimated with the tariff. Only if you turn on the [cost](#cost). |
 | **Meter reading** | Absolute reading in m³, the figure on the bill. |
 | **Last day's consumption** | Liters of the last day the Canal has published in full. The date is in the `date` attribute. |
 | **Last day's minimum flow** | The liters of the quietest hour of that day. In a house without leaks it is 0. |
@@ -123,6 +124,33 @@ None of this is a guarantee. The integration depends on a web page that was not 
 In the configuration of the Energy dashboard (**Settings > Dashboards > Energy**), under **Water consumption**, press **Add water source** and choose the statistic **Canal de Isabel II `<contract>`**.
 
 Each import continues the stored series, so downloading the same hours again does not duplicate or distort anything.
+
+### Cost
+
+The integration can estimate what the water costs by Canal's domestic tariff and store it, hour by hour, in the statistic **Canal de Isabel II `<contract>` (€)**. It is off by default. To turn it on:
+
+1. In **Settings > Devices & services > Canal de Isabel II**, press **Configure**.
+2. Tick **Estimate the cost** and fill in the details from your bill:
+
+   | Detail | Where it is on the bill | If you do not know |
+   |--------|-------------------------|--------------------|
+   | **Meter size** | «Diámetro» or «Calibre», in mm | 15 |
+   | **Number of dwellings** | Dwellings, premises and common uses the meter supplies | 1 |
+   | **Supplementary charges** | Sum of your town hall's supplementary charges per m³ (sewers, distribution), if any | 0 |
+   | **VAT** | VAT rate | 10 % |
+
+3. In the Energy dashboard, edit the water source, choose **Use an entity tracking the total costs** and the statistic **Canal de Isabel II `<contract>` (€)**.
+
+The cost is worked out from the consumption already stored, without downloading anything more: turning it on works out the whole history, and every download adds what is new. If you change the details, the whole history is worked out again.
+
+The prices are those of [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), which sets them for every year from 1 June 2025 to 2030, and the rules those of [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): four consumption blocks every two months, the summer tariff (1 June to 30 September), the service charges by meter size and dwellings, and VAT. The service charges are spread evenly over all the hours, and each hour pays the price of the block the period has reached, so the hours that use the most are the dearest.
+
+It is an estimate, not the bill:
+
+- Canal reads the meter about every two months, on dates of its own. The integration takes calendar pairs of months (January-February, March-April...) as billing periods, so the split between one bill and the next may differ.
+- It applies no discounts (large family, social exemption, savings...).
+- It is the tariff of a meter that supplies one dwelling, or dwellings with meters of their own. For a building with one meter for several dwellings the service charge is somewhat different.
+- There is no cost before 1 June 2025.
 
 > [!IMPORTANT]
 > **If you update from 2026.11.9 or earlier:** the hours were stored one hour late. The Canal labels each hour with the moment it ends (today's "00" row is yesterday's last hour) and the integration took it for the moment it starts. On updating, the stored history moves one hour back by itself, once; the liters and the totals do not change, but the split by days does: the last hour of each day goes back to its day.

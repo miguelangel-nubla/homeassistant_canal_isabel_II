@@ -6,7 +6,7 @@ User documentation is in the [main README](../README.md) (integration) and in [`
 
 | Path | What |
 |---|---|
-| `custom_components/canal_de_isabel_ii/` | The integration. `csv_parser.py`, `statistics_helpers.py` and `meter_parser.py` have no Home Assistant imports and are tested on their own. |
+| `custom_components/canal_de_isabel_ii/` | The integration. `csv_parser.py`, `statistics_helpers.py`, `meter_parser.py` and `tariff.py` (the water tariff) have no Home Assistant imports and are tested on their own. |
 | `canal-session-helper/` | The session helper: one image, used as a plain container and as a Home Assistant add-on (`config.yaml`). |
 | `tests/` | Unit tests; `tests/ha/` runs the integration inside a real Home Assistant with a fake portal; `tests/helper/` runs the session helper's image against a fake portal and a fake integration. |
 | `dev/` | The tools below. |

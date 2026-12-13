@@ -6,6 +6,7 @@ import pytest
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -33,6 +34,7 @@ from custom_components.canal_de_isabel_ii.statistics import (
     async_import_consumption,
     async_move_hours_back,
 )
+from custom_components.canal_de_isabel_ii.tariff import TariffSettings, hourly_costs
 
 CONTRACT = "999000001"
 STATISTIC_ID = f"{DOMAIN}:consumption_{CONTRACT}"
@@ -497,3 +499,88 @@ async def test_no_issue_while_nothing_is_wanted(recorder_mock, hass, portal, fre
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert not issues(hass)
+
+
+COST_ID = f"{DOMAIN}:cost_{CONTRACT}"
+COST_OPTIONS = {"cost": True, "meter_mm": 15, "dwellings": 1, "supplement_per_m3": 0, "vat_percent": 10}
+
+
+async def cost_rows(hass):
+    await async_wait_recording_done(hass)
+    result = await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, T0 - timedelta(days=1), None, {COST_ID}, "hour", None, {"state", "sum"}
+    )
+    return [
+        (round((row["start"] - T0.timestamp()) / 3600), row["state"], row["sum"])
+        for row in result.get(COST_ID, [])
+    ]
+
+
+def assert_costs(rows, liters, settings=TariffSettings()):
+    """The rows are what the tariff says the liters of hours 0, 1... cost."""
+    costs = hourly_costs({T0 + timedelta(hours=hour): value for hour, value in enumerate(liters)}, settings)
+    assert [hour for hour, _, _ in rows] == list(range(len(liters)))
+    running = 0.0
+    for (_, state, total), cost in zip(rows, (costs[hour] for hour in sorted(costs))):
+        running += cost
+        assert state == pytest.approx(cost)
+        assert total == pytest.approx(running)
+
+
+async def set_options(hass, entry, **options):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**COST_OPTIONS, **options}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    await async_wait_recording_done(hass)
+
+
+async def test_the_cost_is_worked_out_from_the_stored_consumption_once_turned_on(recorder_mock, hass, portal):
+    entry = await setup_entry(hass)
+    assert await cost_rows(hass) == []
+    assert entry.data["contracts"] == [CONTRACT]
+
+    # Turned on while the portal is down: the consumption already stored is
+    # enough.
+    portal.broken = True
+    await set_options(hass, entry)
+    assert portal.requested_days == [HISTORY_DAYS, REFRESH_DAYS]
+    assert_costs(await cost_rows(hass), [10, 20, 30])
+    assert entry.data["cost_built"] == TariffSettings().key()
+
+
+async def test_the_cost_follows_each_fetch(recorder_mock, hass, portal):
+    entry = await setup_entry(hass)
+    await set_options(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+
+    # The next download has slid forward and revised hour 2.
+    portal.data = PortalData(readings=readings(1, [20, 35, 40, 50]), meter=None)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert_costs(await cost_rows(hass), [10, 20, 35, 40, 50])
+
+
+async def test_new_cost_settings_work_the_history_out_again(recorder_mock, hass, portal):
+    entry = await setup_entry(hass)
+    await set_options(hass, entry)
+
+    await set_options(hass, entry, meter_mm=20, supplement_per_m3=0.25, vat_percent=21)
+    settings = TariffSettings(meter_mm=20, supplement_per_m3=0.25, vat_percent=21)
+    assert_costs(await cost_rows(hass), [10, 20, 30], settings)
+    assert entry.data["cost_built"] == settings.key()
+
+    # Turned off, the costs are no longer kept up to date...
+    await set_options(hass, entry, cost=False)
+    assert "cost_built" not in entry.data
+    portal.data = PortalData(readings=readings(3, [40]), meter=None)
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert len(await cost_rows(hass)) == 3
+
+    # ...and are worked out again when it is turned back on.
+    await set_options(hass, entry)
+    assert_costs(await cost_rows(hass), [10, 20, 30, 40])

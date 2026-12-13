@@ -1,13 +1,14 @@
-"""Write hourly consumption into Home Assistant's long-term statistics.
+"""Write hourly consumption, and what it costs, into the long-term statistics.
 
-The data is stored as an external statistic (canal_de_isabel_ii:consumption_
-<contract>) rather than under an entity, so hours from the past can be written
-at their real time and the Energy panel can use them directly.
+The data is stored as external statistics (canal_de_isabel_ii:consumption_
+<contract> and canal_de_isabel_ii:cost_<contract>) rather than under an
+entity, so hours from the past can be written at their real time and the
+Energy panel can use them directly.
 """
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Dict
+from typing import Dict, Optional
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.models import (
@@ -29,6 +30,7 @@ from homeassistant.util.unit_conversion import VolumeConverter
 
 from .const import DOMAIN
 from .statistics_helpers import StatRow, merge_statistics
+from .tariff import TariffSettings, hourly_costs, period_start
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,9 +45,43 @@ _MIGRATIONS_STORE = f"{DOMAIN}.migrations"
 _HOURS_MOVED = "hours_moved_back"
 
 
+def _slug(contract: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", contract.lower())
+
+
 def consumption_statistic_id(contract: str) -> str:
     """Return the external statistic id for a contract."""
-    return f"{DOMAIN}:consumption_{re.sub(r'[^a-z0-9_]', '_', contract.lower())}"
+    return f"{DOMAIN}:consumption_{_slug(contract)}"
+
+
+def cost_statistic_id(contract: str) -> str:
+    """Return the external statistic id of a contract's cost."""
+    return f"{DOMAIN}:cost_{_slug(contract)}"
+
+
+def _consumption_metadata(statistic_id: str, name: str) -> StatisticMetaData:
+    return StatisticMetaData(
+        has_sum=True,
+        mean_type=StatisticMeanType.NONE,
+        name=name,
+        source=DOMAIN,
+        statistic_id=statistic_id,
+        unit_class=VolumeConverter.UNIT_CLASS,
+        unit_of_measurement=UnitOfVolume.LITERS,
+    )
+
+
+def _cost_metadata(statistic_id: str, name: str) -> StatisticMetaData:
+    # The tariff is in euros, whatever currency Home Assistant is set to.
+    return StatisticMetaData(
+        has_sum=True,
+        mean_type=StatisticMeanType.NONE,
+        name=name,
+        source=DOMAIN,
+        statistic_id=statistic_id,
+        unit_class=None,
+        unit_of_measurement="EUR",
+    )
 
 
 def _as_utc(value) -> datetime:
@@ -61,9 +97,22 @@ async def async_import_consumption(
 
     Returns the number of rows written.
     """
+    statistic_id = consumption_statistic_id(contract)
+    return await _async_merge(
+        hass, _consumption_metadata(statistic_id, f"Canal de Isabel II {contract}"), hourly
+    )
+
+
+async def _async_merge(
+    hass: HomeAssistant, metadata: StatisticMetaData, hourly: Dict[datetime, float]
+) -> int:
+    """Merge {hour start: value} into a statistic, its sum kept continuous.
+
+    Returns the number of rows written.
+    """
     if not hourly:
         return 0
-    statistic_id = consumption_statistic_id(contract)
+    statistic_id = metadata["statistic_id"]
     recorder = get_instance(hass)
 
     if statistic_id in hass.data.get(_REWRITTEN, set()):
@@ -116,25 +165,80 @@ async def async_import_consumption(
         key=lambda row: row.start,
     )
 
-    _write(hass, statistic_id, f"Canal de Isabel II {contract}", rows)
+    _write(hass, metadata, rows)
     _LOGGER.debug("Wrote %s hourly statistics for %s", len(rows), statistic_id)
     return len(rows)
 
 
-def _write(hass: HomeAssistant, statistic_id: str, name: str, rows) -> None:
-    metadata = StatisticMetaData(
-        has_sum=True,
-        mean_type=StatisticMeanType.NONE,
-        name=name,
-        source=DOMAIN,
-        statistic_id=statistic_id,
-        unit_class=VolumeConverter.UNIT_CLASS,
-        unit_of_measurement=UnitOfVolume.LITERS,
-    )
+def _write(hass: HomeAssistant, metadata: StatisticMetaData, rows) -> None:
     async_add_external_statistics(
         hass,
         metadata,
         [StatisticData(start=row.start, state=row.state, sum=row.sum) for row in rows],
+    )
+
+
+async def _async_stored_hours(
+    hass: HomeAssistant, statistic_id: str, since: datetime
+) -> Dict[datetime, float]:
+    """{hour start: state} of a statistic from since on, the rows not yet
+    readable included."""
+    if statistic_id in hass.data.get(_REWRITTEN, set()):
+        stored = {}
+    else:
+        stored = await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            since,
+            None,
+            {statistic_id},
+            "hour",
+            None,
+            {"state"},
+        )
+    hours = {
+        _as_utc(row["start"]): row.get("state") or 0.0 for row in stored.get(statistic_id) or []
+    }
+    for row in hass.data.get(_PENDING, {}).get(statistic_id, []):
+        if row.start >= since:
+            hours[row.start] = row.state
+    return hours
+
+
+async def async_import_cost(
+    hass: HomeAssistant,
+    contract: str,
+    settings: TariffSettings,
+    since: Optional[datetime],
+) -> int:
+    """Work out what the stored consumption costs and merge it into the
+    contract's cost statistic.
+
+    since: the earliest hour whose consumption may have changed. The whole
+    billing period it falls in is costed again, as its hours are charged by
+    the block the period has reached. None starts the cost statistic over
+    from the first hour stored, for new settings or new prices.
+
+    Returns the number of rows written.
+    """
+    if since is None:
+        start = dt_util.utc_from_timestamp(0)
+    else:
+        start = dt_util.as_utc(period_start(since))
+    # From the start of the period: what was used in it before since
+    # decides the block. The costs begin where the consumption does, as
+    # those of a rebuild do, so both give the same rows.
+    liters = await _async_stored_hours(hass, consumption_statistic_id(contract), start)
+    costs = hourly_costs(liters, settings)
+
+    statistic_id = cost_statistic_id(contract)
+    if since is None:
+        # Both go through the recorder's queue, in this order.
+        get_instance(hass).async_clear_statistics([statistic_id])
+        hass.data.setdefault(_PENDING, {}).pop(statistic_id, None)
+        hass.data.setdefault(_REWRITTEN, set()).add(statistic_id)
+    return await _async_merge(
+        hass, _cost_metadata(statistic_id, f"Canal de Isabel II {contract} (€)"), costs
     )
 
 
@@ -175,7 +279,7 @@ async def async_move_hours_back(hass: HomeAssistant) -> None:
         rows = merge_statistics(moved, [], None)
         # Both go through the recorder's queue, in this order.
         recorder.async_clear_statistics([statistic_id])
-        _write(hass, statistic_id, statistic.get("name") or statistic_id, rows)
+        _write(hass, _consumption_metadata(statistic_id, statistic.get("name") or statistic_id), rows)
         hass.data.setdefault(_PENDING, {})[statistic_id] = rows
         hass.data.setdefault(_REWRITTEN, set()).add(statistic_id)
         _LOGGER.warning(

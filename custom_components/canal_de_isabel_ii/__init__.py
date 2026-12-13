@@ -32,13 +32,20 @@ from homeassistant.util import dt as dt_util
 
 from .api import AuthError, CanalIsabelIIAPI
 from .const import (
+    CONF_CONTRACTS,
+    CONF_COST,
+    CONF_COST_BUILT,
     CONF_CREDENTIALS_SET_AT,
     CONF_DOCUMENT,
+    CONF_DWELLINGS,
     CONF_HISTORY_IMPORTED,
     CONF_JSESSIONID,
+    CONF_METER_MM,
     CONF_PASSWORD,
     CONF_PROFILE,
     CONF_SESSION_SET_AT,
+    CONF_SUPPLEMENT,
+    CONF_VAT,
     DEFAULT_PROFILE,
     DOMAIN,
     HELPER_DOCS_URL,
@@ -60,7 +67,8 @@ from .const import (
 )
 from .csv_parser import hourly_totals
 from .session_log import SessionTracker, session_store
-from .statistics import async_import_consumption, async_move_hours_back
+from .statistics import async_import_consumption, async_import_cost, async_move_hours_back
+from .tariff import TariffSettings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -286,6 +294,52 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def cost_settings(entry: ConfigEntry) -> Optional[TariffSettings]:
+    """The settings of the cost estimate. None while it is off."""
+    options = entry.options
+    if not options.get(CONF_COST):
+        return None
+    default = TariffSettings()
+    return TariffSettings(
+        meter_mm=int(options.get(CONF_METER_MM, default.meter_mm)),
+        dwellings=int(options.get(CONF_DWELLINGS, default.dwellings)),
+        supplement_per_m3=float(options.get(CONF_SUPPLEMENT, default.supplement_per_m3)),
+        vat_percent=float(options.get(CONF_VAT, default.vat_percent)),
+    )
+
+
+async def _async_update_costs(
+    hass: HomeAssistant, entry: ConfigEntry, since: Dict[str, datetime]
+) -> None:
+    """Bring the cost statistics up to date with the stored consumption.
+
+    since: {contract: earliest hour just imported}. With settings or prices
+    other than those the stored costs were worked out with, every contract
+    is costed again from its first hour.
+    """
+    settings = cost_settings(entry)
+    if settings is None:
+        if CONF_COST_BUILT in entry.data:
+            # Turned off: the stored costs stay, and are worked out again
+            # if it is turned on.
+            data = dict(entry.data)
+            data.pop(CONF_COST_BUILT)
+            hass.config_entries.async_update_entry(entry, data=data)
+        return
+    key = settings.key()
+    rebuild = entry.data.get(CONF_COST_BUILT) != key
+    contracts = entry.data.get(CONF_CONTRACTS, []) if rebuild else sorted(since)
+    done = True
+    for contract in contracts:
+        try:
+            await async_import_cost(hass, contract, settings, None if rebuild else since[contract])
+        except Exception:  # pylint: disable=broad-except
+            done = False
+            _LOGGER.exception("Could not work out the cost for contract %s", contract)
+    if rebuild and done and contracts:
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_COST_BUILT: key})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Canal de Isabel II from a config entry."""
     if not entry.data.get(CONF_DOCUMENT) or not entry.data.get(CONF_PASSWORD):
@@ -336,16 +390,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         runtime.tracker.record_ok()
 
         imported = True
+        since: Dict[str, datetime] = {}
         for contract, hourly in hourly_totals(data.readings).items():
             try:
                 await async_import_consumption(hass, contract, hourly)
             except Exception:  # pylint: disable=broad-except
                 imported = False
                 _LOGGER.exception("Could not import statistics for contract %s", contract)
+            else:
+                if hourly:
+                    since[contract] = min(hourly)
+        updates: Dict[str, Any] = {}
         if first_import and imported and data.readings and data.range_applied:
-            hass.config_entries.async_update_entry(
-                entry, data={**entry.data, CONF_HISTORY_IMPORTED: True}
-            )
+            updates[CONF_HISTORY_IMPORTED] = True
+        contracts = sorted({*entry.data.get(CONF_CONTRACTS, []), *since})
+        if contracts != entry.data.get(CONF_CONTRACTS, []):
+            updates[CONF_CONTRACTS] = contracts
+        if updates:
+            hass.config_entries.async_update_entry(entry, data={**entry.data, **updates})
+        await _async_update_costs(hass, entry, since)
         return data
 
     coordinator = DataUpdateCoordinator(
@@ -368,6 +431,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             int(RETRY_INTERVAL.total_seconds() // 60),
             coordinator.last_exception,
         )
+    # New cost settings, or new prices, apply to the consumption already
+    # stored without waiting for the next fetch.
+    await _async_update_costs(hass, entry, {})
     # Keeps the periodic fetch (and with it the statistics import) running
     # even when there are no entities listening, or all are disabled.
     entry.async_on_unload(coordinator.async_add_listener(lambda: None))
@@ -401,4 +467,6 @@ def runtime_summary(hass: HomeAssistant, entry: ConfigEntry) -> Dict[str, Any]:
         "session_wanted_since": runtime.wanted_since.isoformat() if runtime and runtime.wanted_since else None,
         "login_refused": bool(runtime and runtime.refused),
         "helper_last_asked": seen.isoformat() if seen else None,
+        "options": dict(entry.options),
+        "cost_built": entry.data.get(CONF_COST_BUILT),
     }

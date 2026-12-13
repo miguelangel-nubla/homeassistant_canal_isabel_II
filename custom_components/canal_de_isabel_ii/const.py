@@ -20,6 +20,19 @@ CONF_SESSION_SET_AT = "session_set_at"
 
 # Set once the long first download has been imported.
 CONF_HISTORY_IMPORTED = "history_imported"
+# The contracts whose consumption has been imported.
+CONF_CONTRACTS = "contracts"
+
+# Options: the estimate of what the water costs (tariff.py). Off unless
+# turned on.
+CONF_COST = "cost"
+CONF_METER_MM = "meter_mm"
+CONF_DWELLINGS = "dwellings"
+CONF_SUPPLEMENT = "supplement_per_m3"
+CONF_VAT = "vat_percent"
+# The key (TariffSettings.key) of the settings and prices the stored costs
+# were worked out with. Any other key works them out again.
+CONF_COST_BUILT = "cost_built"
 
 # Days of hourly data requested: the whole year the first time, then a
 # window wide enough to cover a long outage and readings published late.
