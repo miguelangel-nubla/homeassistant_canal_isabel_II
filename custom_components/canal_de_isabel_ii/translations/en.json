@@ -46,7 +46,7 @@
     "step": {
       "init": {
         "title": "Cost of the water",
-        "description": "Estimates what the water costs, hour by hour, by Canal de Isabel II's domestic tariff, and stores it in the statistic `canal_de_isabel_ii:cost_<contract>` for the Energy dashboard. The details are on your bill. Saving works out the whole history again.\n\nIt is an estimate: the billing periods are those of your bills, read from the portal, and the current one is taken to last 60 days until its bill comes; no discounts are applied.",
+        "description": "Estimates what the water costs, hour by hour, by Canal de Isabel II's domestic tariff, and stores it, for the Energy dashboard, in the statistic «Canal de Isabel II» followed by the contract number and (€). The details are on your bill. Saving works out the whole history again.\n\nIt is an estimate: the billing periods are those of your bills, read from the portal, and the current one is taken to last 60 days until its bill comes; no discounts are applied.",
         "data": {
           "cost": "Estimate the cost",
           "meter_mm": "Meter size",

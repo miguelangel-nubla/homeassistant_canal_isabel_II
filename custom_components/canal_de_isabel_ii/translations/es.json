@@ -46,7 +46,7 @@
     "step": {
       "init": {
         "title": "Coste del agua",
-        "description": "Estima lo que cuesta el agua, hora a hora, con la tarifa doméstica del Canal de Isabel II, y lo guarda en la estadística `canal_de_isabel_ii:cost_<contrato>` para el panel de Energía. Los datos están en tu factura. Al guardar se recalcula todo el histórico.\n\nEs una estimación: los periodos de facturación son los de tus facturas, leídos del portal, y el periodo en curso se toma de 60 días hasta que llega su factura; no aplica bonificaciones.",
+        "description": "Estima lo que cuesta el agua, hora a hora, con la tarifa doméstica del Canal de Isabel II, y lo guarda, para el panel de Energía, en la estadística «Canal de Isabel II» seguida del número de contrato y (€). Los datos están en tu factura. Al guardar se recalcula todo el histórico.\n\nEs una estimación: los periodos de facturación son los de tus facturas, leídos del portal, y el periodo en curso se toma de 60 días hasta que llega su factura; no aplica bonificaciones.",
         "data": {
           "cost": "Estimar el coste",
           "meter_mm": "Calibre del contador",
