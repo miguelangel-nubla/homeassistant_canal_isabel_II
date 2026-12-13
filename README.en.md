@@ -136,20 +136,23 @@ The integration can estimate what the water costs by Canal's domestic tariff and
    |--------|-------------------------|--------------------|
    | **Meter size** | «Diámetro» or «Calibre», in mm | 15 |
    | **Number of dwellings** | Dwellings, premises and common uses the meter supplies | 1 |
+   | **Services Canal provides** | The services (aducción, distribución, alcantarillado, depuración) Canal bills. Untick those your town hall provides | All |
    | **Supplementary charges** | Sum of your town hall's supplementary charges per m³ (sewers, distribution), if any | 0 |
    | **VAT** | VAT rate | 10 % |
 
 3. In the Energy dashboard, edit the water source, choose **Use an entity tracking the total costs** and the statistic **Canal de Isabel II `<contract>` (€)**.
 
-The cost is worked out from the consumption already stored, without downloading anything more: turning it on works out the whole history, and every download adds what is new. If you change the details, the whole history is worked out again.
+The cost is worked out from the consumption already stored: turning it on works out the whole history, and every download adds what is new. If you change the details, the whole history is worked out again.
 
-The prices are those of [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), which sets them for every year from 1 June 2025 to 2030, and the rules those of [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): four consumption blocks every two months, the summer tariff (1 June to 30 September), the service charges by meter size and dwellings, and VAT. The service charges are spread evenly over all the hours, and each hour pays the price of the block the period has reached, so the hours that use the most are the dearest.
+The billing periods are those of your bills: at every download the integration reads the portal's list of bills (**Facturas**), only while the cost is on. The current period, which has no bill yet, is taken to last 60 days from the last reading; when its bill comes, that period is worked out again with its real dates. If the list of bills cannot be read, the periods already read are kept (and, if none ever were, calendar pairs of months are used).
+
+The prices are those of [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), which sets them for every year from 1 June 2025 to 2030, and the rules those of [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): four consumption blocks every two months, adjusted to the real days of the period; the summer tariff of aducción (1 June to 30 September), which a period with days of both seasons splits by the days of each, as it does a change of prices on 1 January; the service charges by meter size and dwellings, prorated by days; and VAT. The service charges are spread evenly over the hours of each day, and each hour pays the price of the block the period has reached, so the hours that use the most are the dearest.
 
 It is an estimate, not the bill:
 
-- Canal reads the meter about every two months, on dates of its own. The integration takes calendar pairs of months (January-February, March-April...) as billing periods, so the split between one bill and the next may differ.
-- It applies no discounts (large family, social exemption, savings...).
-- It is the tariff of a meter that supplies one dwelling, or dwellings with meters of their own. For a building with one meter for several dwellings the service charge is somewhat different.
+- It is the published tariff: it applies no discounts (large family, social exemption, savings...) nor any of your contract.
+- Until the current period's bill comes, its length is a guess (60 days), and with it the limits of the blocks.
+- The bill rounds each line to the cent and the consumption to whole m³; the estimate does not.
 - There is no cost before 1 June 2025.
 
 > [!IMPORTANT]

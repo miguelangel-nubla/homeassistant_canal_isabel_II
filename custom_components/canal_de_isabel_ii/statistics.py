@@ -30,7 +30,7 @@ from homeassistant.util.unit_conversion import VolumeConverter
 
 from .const import DOMAIN
 from .statistics_helpers import StatRow, merge_statistics
-from .tariff import TariffSettings, hourly_costs, period_start
+from .tariff import BillingPeriods, TariffSettings, hourly_costs, period_start
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -209,27 +209,30 @@ async def async_import_cost(
     hass: HomeAssistant,
     contract: str,
     settings: TariffSettings,
+    periods: BillingPeriods,
     since: Optional[datetime],
 ) -> int:
     """Work out what the stored consumption costs and merge it into the
     contract's cost statistic.
 
-    since: the earliest hour whose consumption may have changed. The whole
-    billing period it falls in is costed again, as its hours are charged by
-    the block the period has reached. None starts the cost statistic over
-    from the first hour stored, for new settings or new prices.
+    periods: the contract's billing periods.
+    since: the earliest hour whose consumption, or billing period, may have
+    changed. The whole billing period it falls in is costed again, as its
+    hours are charged by the block the period has reached. None starts the
+    cost statistic over from the first hour stored, for new settings or new
+    prices.
 
     Returns the number of rows written.
     """
     if since is None:
         start = dt_util.utc_from_timestamp(0)
     else:
-        start = dt_util.as_utc(period_start(since))
+        start = dt_util.as_utc(period_start(since, periods))
     # From the start of the period: what was used in it before since
     # decides the block. The costs begin where the consumption does, as
     # those of a rebuild do, so both give the same rows.
     liters = await _async_stored_hours(hass, consumption_statistic_id(contract), start)
-    costs = hourly_costs(liters, settings)
+    costs = hourly_costs(liters, settings, periods)
 
     statistic_id = cost_statistic_id(contract)
     if since is None:

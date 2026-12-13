@@ -5,8 +5,12 @@ tested on its own.
 
 The CSV looks like:
 
-    Contrato,Periodo,Contador,Dirección,Frecuencia,Fecha/Hora,Consumo (litros)
-    999000001,Facturado,Y20HK123456,C/ Ejemplo,Horaria,22/04/2026 03,12
+    "Contrato","Dirección","Contador","Frecuencia","Periodo","Fecha/Hora","Consumo (litros)"
+    "999000001","C/ Ejemplo","Y20HK123456","Horaria","2025-12-13/2026-12-13","22/04/2026 03","12"
+
+"Periodo" is only the date range that was asked for, the same on every row;
+it says nothing about billing (the billing periods are in the list of
+bills, see invoice_parser.py).
 
 "Fecha/Hora" is Madrid wall-clock time with hour resolution, and names the
 END of the hour it measures: the row "22/04/2026 03" is the water used from

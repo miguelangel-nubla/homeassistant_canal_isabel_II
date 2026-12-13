@@ -214,3 +214,51 @@ def test_an_account_with_too_many_contracts_is_read_in_part(monkeypatch):
     api = account()
     api.get_consumption_data(30)
     assert api._session.asked == ["999000002"]
+
+
+BILLS_NS = "_ovirlistadofacturaconsumomodule_INSTANCE_xyz_"
+BILLS_PAGE = f"""
+<html><body>
+<a href="/group/ovir/facturas-y-consumo?p_p_id=x&p_p_lifecycle=2&p_p_resource_id=%2FlistadoFacturasConsumo%2Fexport&{BILLS_NS}fileFormat=XLS">Excel</a>
+<a href="/group/ovir/facturas-y-consumo?p_p_id=x&p_p_lifecycle=2&p_p_resource_id=%2FlistadoFacturasConsumo%2Fexport&{BILLS_NS}fileFormat=CSV">CSV</a>
+</body></html>
+"""
+BILLS_CSV = (
+    '"TITULAR","CONTRATO","FACTURA","FECHA","IMPORTE","PERIODO DESDE","PERIODO HASTA","ESTADO"\n'
+    '"X","999000001","1","01/12/2026","30.00","25/09/2026","24/11/2026","Pendiente pago"\n'
+)
+
+
+class BillsSession(Session):
+    def __init__(self, page=BILLS_PAGE, url="https://portal.invalid/group/ovir/facturas-y-consumo"):
+        super().__init__()
+        self.page, self.url = page, url
+
+    def get(self, url, **kwargs):
+        self.fetched.append(url)
+        if "fileFormat=CSV" in url:
+            return Response(BILLS_CSV, url=url)
+        return Response(self.page, url=self.url)
+
+
+def bills_client(**kwargs):
+    api = client()
+    api._session = BillsSession(**kwargs)
+    return api
+
+
+def test_billing_periods_come_from_the_csv_export_of_the_bills():
+    api = bills_client()
+    assert api.get_billing_periods() == {"999000001": [(date(2026, 9, 25), date(2026, 11, 24))]}
+    assert api._session.fetched[-1].startswith("https://portal.invalid/group/ovir/facturas-y-consumo?")
+    assert "fileFormat=CSV" in api._session.fetched[-1]
+
+
+def test_billing_periods_need_a_session():
+    with pytest.raises(AuthError):
+        bills_client(url="https://portal.invalid/c/portal/login").get_billing_periods()
+
+
+def test_billing_periods_need_the_export_link():
+    with pytest.raises(PortalError):
+        bills_client(page="<html><body>Mantenimiento</body></html>").get_billing_periods()

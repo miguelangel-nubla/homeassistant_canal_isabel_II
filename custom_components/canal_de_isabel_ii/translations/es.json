@@ -46,21 +46,26 @@
     "step": {
       "init": {
         "title": "Coste del agua",
-        "description": "Estima lo que cuesta el agua, hora a hora, con la tarifa doméstica del Canal de Isabel II, y lo guarda en la estadística `canal_de_isabel_ii:cost_<contrato>` para el panel de Energía. Los datos están en tu factura. Al guardar se recalcula todo el histórico.\n\nEs una estimación: toma como periodos de facturación pares de meses naturales (enero-febrero, marzo-abril...) y no aplica bonificaciones.",
+        "description": "Estima lo que cuesta el agua, hora a hora, con la tarifa doméstica del Canal de Isabel II, y lo guarda en la estadística `canal_de_isabel_ii:cost_<contrato>` para el panel de Energía. Los datos están en tu factura. Al guardar se recalcula todo el histórico.\n\nEs una estimación: los periodos de facturación son los de tus facturas, leídos del portal, y el periodo en curso se toma de 60 días hasta que llega su factura; no aplica bonificaciones.",
         "data": {
           "cost": "Estimar el coste",
           "meter_mm": "Calibre del contador",
           "dwellings": "Número de viviendas",
+          "services": "Servicios que presta el Canal",
           "supplement_per_m3": "Cuotas suplementarias",
           "vat_percent": "IVA"
         },
         "data_description": {
           "meter_mm": "El «Diámetro» o «Calibre» del contador que figura en la factura.",
           "dwellings": "Viviendas, locales y usos comunes que abastece el contador. En una vivienda con contador propio, 1.",
+          "services": "Los servicios que factura el Canal de Isabel II en tu factura. Si alguno lo presta tu ayuntamiento (lo factura él, o el Canal como cuota suplementaria), desmárcalo.",
           "supplement_per_m3": "Si la factura trae cuotas suplementarias por m³ de tu ayuntamiento (de alcantarillado o de distribución), su suma. Si no, 0.",
           "vat_percent": "El tipo de IVA del agua."
         }
       }
+    },
+    "error": {
+      "services_required": "Marca al menos un servicio."
     }
   },
   "selector": {
@@ -70,6 +75,14 @@
         "empresa": "Empresa",
         "administrador": "Administrador",
         "entidad_publica": "Entidades públicas"
+      }
+    },
+    "services": {
+      "options": {
+        "aduccion": "Aducción",
+        "distribucion": "Distribución",
+        "alcantarillado": "Alcantarillado",
+        "depuracion": "Depuración"
       }
     }
   },

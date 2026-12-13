@@ -46,21 +46,26 @@
     "step": {
       "init": {
         "title": "Cost of the water",
-        "description": "Estimates what the water costs, hour by hour, by Canal de Isabel II's domestic tariff, and stores it in the statistic `canal_de_isabel_ii:cost_<contract>` for the Energy dashboard. The details are on your bill. Saving works out the whole history again.\n\nIt is an estimate: it takes calendar pairs of months (January-February, March-April...) as billing periods and applies no discounts.",
+        "description": "Estimates what the water costs, hour by hour, by Canal de Isabel II's domestic tariff, and stores it in the statistic `canal_de_isabel_ii:cost_<contract>` for the Energy dashboard. The details are on your bill. Saving works out the whole history again.\n\nIt is an estimate: the billing periods are those of your bills, read from the portal, and the current one is taken to last 60 days until its bill comes; no discounts are applied.",
         "data": {
           "cost": "Estimate the cost",
           "meter_mm": "Meter size",
           "dwellings": "Number of dwellings",
+          "services": "Services Canal provides",
           "supplement_per_m3": "Supplementary charges",
           "vat_percent": "VAT"
         },
         "data_description": {
           "meter_mm": "The meter's «Diámetro» or «Calibre» printed on the bill.",
           "dwellings": "Dwellings, premises and common uses the meter supplies. For a home with a meter of its own, 1.",
+          "services": "The services billed by Canal de Isabel II on your bill. Where the town hall provides one of them (it bills it itself, or Canal bills it as a supplementary charge), untick it.",
           "supplement_per_m3": "If the bill has supplementary charges per m³ from your town hall (for sewers or distribution), their sum. Otherwise 0.",
           "vat_percent": "The VAT rate of water."
         }
       }
+    },
+    "error": {
+      "services_required": "Tick at least one service."
     }
   },
   "selector": {
@@ -70,6 +75,14 @@
         "empresa": "Empresa (company)",
         "administrador": "Administrador (property manager)",
         "entidad_publica": "Entidades públicas (public bodies)"
+      }
+    },
+    "services": {
+      "options": {
+        "aduccion": "Aducción (supply)",
+        "distribucion": "Distribución (distribution)",
+        "alcantarillado": "Alcantarillado (sewers)",
+        "depuracion": "Depuración (treatment)"
       }
     }
   },

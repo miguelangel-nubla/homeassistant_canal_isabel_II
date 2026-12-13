@@ -11,43 +11,45 @@ work out its history again.
 
 How a bill is made up, for a domestic supply:
 
-- Four services: aducción, distribución, alcantarillado and depuración.
+- Four services: aducción, distribución, alcantarillado and depuración. Some
+  town halls provide some of them themselves; those are left out
+  (TariffSettings.services).
 - Each charges the m³ of the billing period in four blocks: the first 20 m³
   per dwelling, the next 20, the next 20 and the rest. The limits are for 60
-  days and follow the real length of the period, rounded to whole m³.
+  days and follow the real length of the period, rounded to whole m³
+  (art. 5.4).
 - Aducción charges blocks 2 to 4 dearer in summer (1 June to 30 September).
-- Each service has a fixed service charge per 60 days, by meter size (⌀ in
-  mm) and dwellings (N): aducción and distribución C × (⌀² + 225 × N),
-  alcantarillado and depuración C × N.
+  A period with days of both seasons splits its consumption between them by
+  the number of days of each (art. 7.1.a). A period that spans a change of
+  prices (1 January) is split the same way.
+- Each service has a fixed service charge per 60 days, prorated to the real
+  days (art. 6.5), by meter size (⌀ in mm) and dwellings (N): aducción and
+  distribución C × (⌀² + 225 × N), or C × (15² + 225) × N for a meter that
+  supplies several dwellings; alcantarillado and depuración C × N.
 - Some town halls add a supplementary charge per m³.
 - VAT on all of it.
 
-What it does not know:
+The billing periods are the real ones, read from the bills the portal lists
+(invoice_parser.py). The period after the last bill is not over yet: it is
+taken to last 60 days, and worked out again when its bill comes. Without any
+bill, calendar pairs of months stand in (January-February, March-April...).
 
-- The real billing periods. Canal reads the meter about every two months, on
-  dates of its own; calendar pairs of months are taken (January-February,
-  March-April...). Within a period the costs match a bill; the split between
-  two periods may differ.
-- Discounts (large families, social exemption, savings...).
-- Supplies to several dwellings through one meter (the service charge there
-  uses ⌀ = 15 for each dwelling).
+Each hour is charged at the price of the block its period's consumption is
+in at that hour, so the hours where most water goes are the dearest, and the
+hours of a period add up to what the period's bill says, before the rounding
+to cents of each line and without discounts. The service charges are spread
+evenly over the hours of each day, with or without consumption.
 
 Checked against the examples of Canal's leaflet "Tarifas 2026" (edition
 01/2026): a two-month bill for a 15 mm meter of 7, 20 and 40 m³ (25, 38 and
 69 euros, VAT included) and, with the 2025 prices, of 50 m³ (100 euros).
-
-Each hour is charged at the price of the block the period's consumption is in
-at that hour, so an hour once costed does not change when later hours come
-in, and the hours of a period add up to what the period's bill would say
-(before the rounding to cents of each line). The service charges are spread
-evenly over the hours of the period, with or without consumption.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
-from typing import Dict, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 Blocks = Tuple[float, float, float, float]
@@ -155,9 +157,23 @@ PRICES: Tuple[Prices, ...] = (
     ),
 )
 
+# Changes whenever the way the costs are worked out does, so that costs
+# already stored are worked out again. 2: real billing periods, seasons and
+# price changes split by days, service charges by day, services that can be
+# left out, the service charge of a meter for several dwellings.
+RULES = 2
+
 # m³ per dwelling at which blocks 1, 2 and 3 end, for a 60-day period.
 BLOCK_LIMITS = (20, 40, 60)
 PERIOD_DAYS = 60
+
+ADUCCION = "aduccion"
+DISTRIBUCION = "distribucion"
+ALCANTARILLADO = "alcantarillado"
+DEPURACION = "depuracion"
+SERVICES: Tuple[str, ...] = (ADUCCION, DISTRIBUCION, ALCANTARILLADO, DEPURACION)
+# Meter size taken for each dwelling of a meter that supplies several.
+PLURIVIVIENDA_MM = 15
 
 
 @dataclass(frozen=True)
@@ -171,12 +187,21 @@ class TariffSettings:
     # Supplementary charges of the town hall, €/m³ in all.
     supplement_per_m3: float = 0.0
     vat_percent: float = 10.0
+    # The services Canal provides and bills, in SERVICES order.
+    services: Tuple[str, ...] = SERVICES
+
+    def __post_init__(self) -> None:
+        # Always in the same order, whatever order they were given in, so
+        # that equal settings have equal keys.
+        object.__setattr__(
+            self, "services", tuple(service for service in SERVICES if service in self.services)
+        )
 
     def key(self) -> str:
         """Changes whenever the costs worked out with these settings would."""
         return (
-            f"{TARIFF_SOURCE}|{self.meter_mm}|{self.dwellings}|"
-            f"{self.supplement_per_m3:g}|{self.vat_percent:g}"
+            f"{TARIFF_SOURCE}|r{RULES}|{self.meter_mm}|{self.dwellings}|"
+            f"{self.supplement_per_m3:g}|{self.vat_percent:g}|{','.join(self.services)}"
         )
 
 
@@ -194,15 +219,6 @@ def is_summer(day: date) -> bool:
     return 6 <= day.month <= 9
 
 
-def billing_period(day: date) -> Tuple[date, date]:
-    """The calendar pair of months a day falls in: [start, end)."""
-    first_month = day.month - (day.month - 1) % 2
-    start = date(day.year, first_month, 1)
-    if first_month == 11:
-        return start, date(day.year + 1, 1, 1)
-    return start, date(day.year, first_month + 2, 1)
-
-
 def block_limits(days: int, dwellings: int) -> Tuple[int, int, int]:
     """Upper limits of blocks 1-3 in m³ for a period of so many days.
 
@@ -215,51 +231,174 @@ def block_limits(days: int, dwellings: int) -> Tuple[int, int, int]:
 
 
 def service_charge(prices: Prices, settings: TariffSettings, days: float) -> float:
-    """The four service charges for so many days, no VAT."""
-    by_size = settings.meter_mm**2 + 225 * settings.dwellings
-    per_period = (prices.c_aduccion + prices.c_distribucion) * by_size + (
-        prices.c_alcantarillado + prices.c_depuracion
-    ) * settings.dwellings
+    """The service charges of the services billed, for so many days, no VAT."""
+    if settings.dwellings > 1:
+        # A meter for several dwellings (plurivivienda).
+        by_size = (PLURIVIVIENDA_MM**2 + 225) * settings.dwellings
+    else:
+        by_size = settings.meter_mm**2 + 225 * settings.dwellings
+    coefficients = {
+        ADUCCION: prices.c_aduccion * by_size,
+        DISTRIBUCION: prices.c_distribucion * by_size,
+        ALCANTARILLADO: prices.c_alcantarillado * settings.dwellings,
+        DEPURACION: prices.c_depuracion * settings.dwellings,
+    }
+    per_period = sum(coefficients[service] for service in settings.services)
     return per_period * days / PERIOD_DAYS
 
 
-def variable_charge(
-    prices: Prices,
-    settings: TariffSettings,
-    limits: Tuple[int, int, int],
-    summer: bool,
-    before_m3: float,
-    after_m3: float,
+def block_prices(prices: Prices, settings: TariffSettings, summer: bool) -> Blocks:
+    """€/m³ of each block, every service billed and the supplements added, no VAT."""
+    tables = {
+        ADUCCION: prices.aduccion_summer if summer else prices.aduccion_winter,
+        DISTRIBUCION: prices.distribucion,
+        ALCANTARILLADO: prices.alcantarillado,
+        DEPURACION: prices.depuracion,
+    }
+    return tuple(  # type: ignore[return-value]
+        sum(tables[service][block] for service in settings.services) + settings.supplement_per_m3
+        for block in range(4)
+    )
+
+
+def charge_between(
+    rates: Blocks, limits: Tuple[int, int, int], before_m3: float, after_m3: float
 ) -> float:
     """What the m³ between before_m3 and after_m3 of a period cost, no VAT."""
-    aduccion = prices.aduccion_summer if summer else prices.aduccion_winter
     edges = (0.0, *map(float, limits), math.inf)
     total = 0.0
     for block in range(4):
-        low, high = edges[block], edges[block + 1]
-        m3 = max(0.0, min(after_m3, high) - max(before_m3, low))
+        m3 = max(0.0, min(after_m3, edges[block + 1]) - max(before_m3, edges[block]))
         if m3:
-            total += m3 * (
-                aduccion[block]
-                + prices.distribucion[block]
-                + prices.alcantarillado[block]
-                + prices.depuracion[block]
-            )
-    return total + (after_m3 - before_m3) * settings.supplement_per_m3
+            total += m3 * rates[block]
+    return total
+
+
+@dataclass(frozen=True)
+class Period:
+    """A billing period: the days from start until end, end not included."""
+
+    start: date
+    end: date
+    # Not billed yet: its end is a guess.
+    estimated: bool = False
+
+    @property
+    def days(self) -> int:
+        return (self.end - self.start).days
+
+    def dates(self) -> Iterable[date]:
+        day = self.start
+        while day < self.end:
+            yield day
+            day += timedelta(days=1)
+
+
+def calendar_period(day: date) -> Period:
+    """The calendar pair of months a day falls in."""
+    first_month = day.month - (day.month - 1) % 2
+    start = date(day.year, first_month, 1)
+    end = date(day.year + 1, 1, 1) if first_month == 11 else date(day.year, first_month + 2, 1)
+    return Period(start, end, estimated=True)
+
+
+class BillingPeriods:
+    """Where each billing period starts and ends.
+
+    billed: the (start, end) of the periods on the bills. A bill's end is the
+    day of the reading, and the next period starts that same day. Days after
+    the last bill fall in periods of 60 days from its end, those before the
+    first bill in periods of 60 days back from its start, and any gap between
+    two bills is one period of its own. Without bills, calendar pairs of
+    months.
+    """
+
+    def __init__(self, billed: Iterable[Tuple[date, date]] = ()) -> None:
+        periods: List[Period] = []
+        for start, end in sorted(set(billed)):
+            if end <= start:
+                continue
+            if periods and start < periods[-1].end:
+                continue  # overlaps the one before: keep the earlier
+            if periods and start > periods[-1].end:
+                periods.append(Period(periods[-1].end, start, estimated=True))
+            periods.append(Period(start, end))
+        self._periods: Sequence[Period] = periods
+
+    def __bool__(self) -> bool:
+        return bool(self._periods)
+
+    def containing(self, day: date) -> Period:
+        """The period a day falls in."""
+        if not self._periods:
+            return calendar_period(day)
+        first, last = self._periods[0], self._periods[-1]
+        step = timedelta(days=PERIOD_DAYS)
+        if day >= last.end:
+            start = last.end + step * ((day - last.end).days // PERIOD_DAYS)
+            return Period(start, start + step, estimated=True)
+        if day < first.start:
+            end = first.start - step * ((first.start - day - timedelta(days=1)).days // PERIOD_DAYS)
+            return Period(end - step, end, estimated=True)
+        low, high = 0, len(self._periods) - 1
+        while low < high:  # the last period that starts on or before day
+            middle = (low + high + 1) // 2
+            if self._periods[middle].start <= day:
+                low = middle
+            else:
+                high = middle - 1
+        return self._periods[low]
+
+
+def period_rates(period: Period, settings: TariffSettings) -> Optional[Blocks]:
+    """€/m³ of each block over a whole period, no VAT.
+
+    Summer and winter, and the prices of each year, each count for the share
+    of the period's days they cover (art. 7.1.a). Days before the first known
+    prices do not count. None if no day of the period has prices.
+    """
+    weighted = [0.0, 0.0, 0.0, 0.0]
+    days = 0
+    for day in period.dates():
+        prices = prices_on(day)
+        if prices is None:
+            continue
+        days += 1
+        for block, price in enumerate(block_prices(prices, settings, is_summer(day))):
+            weighted[block] += price
+    if not days:
+        return None
+    return tuple(total / days for total in weighted)  # type: ignore[return-value]
 
 
 def _local_midnight(day: date, zone: tzinfo) -> datetime:
     return datetime.combine(day, time(), tzinfo=zone)
 
 
-def period_start(moment: datetime, zone: tzinfo = PORTAL_TZ) -> datetime:
+def _hours_between(start: date, end: date, zone: tzinfo) -> float:
+    """Hours from the local midnight of start to that of end.
+
+    In UTC: Python subtracts two times of the same zone by their clock, and
+    would miss a change of the clock.
+    """
+    return (
+        _local_midnight(end, zone).astimezone(timezone.utc)
+        - _local_midnight(start, zone).astimezone(timezone.utc)
+    ) / timedelta(hours=1)
+
+
+def period_start(
+    moment: datetime, periods: Optional[BillingPeriods] = None, zone: tzinfo = PORTAL_TZ
+) -> datetime:
     """Start of the billing period an hour falls in, local midnight."""
-    return _local_midnight(billing_period(moment.astimezone(zone).date())[0], zone)
+    day = moment.astimezone(zone).date()
+    return _local_midnight((periods or BillingPeriods()).containing(day).start, zone)
 
 
 def hourly_costs(
     liters: Dict[datetime, float],
     settings: TariffSettings,
+    periods: Optional[BillingPeriods] = None,
     zone: tzinfo = PORTAL_TZ,
 ) -> Dict[datetime, float]:
     """{hour start: €, VAT included} for {hour start: liters}.
@@ -273,38 +412,38 @@ def hourly_costs(
     """
     if not liters:
         return {}
+    periods = periods or BillingPeriods()
     hours = sorted(liters)
     first, last = hours[0], hours[-1]
     vat = 1 + settings.vat_percent / 100
 
     costs: Dict[datetime, float] = {}
-    period: Optional[Tuple[date, date]] = None
-    used_m3 = 0.0
+    period: Optional[Period] = None
+    rates: Optional[Blocks] = None
     limits: Tuple[int, int, int] = (0, 0, 0)
-    period_hours = 1.0
-    days = 0
+    used_m3 = 0.0
+    day: Optional[date] = None
+    per_hour_fixed = 0.0
     hour = first
     while hour <= last:
-        day = hour.astimezone(zone).date()
-        prices = prices_on(day)
+        local_day = hour.astimezone(zone).date()
+        prices = prices_on(local_day)
         if prices is not None:
-            this_period = billing_period(day)
-            if this_period != period:
-                period, used_m3 = this_period, 0.0
-                days = (this_period[1] - this_period[0]).days
-                limits = block_limits(days, settings.dwellings)
-                # Not 24 × days: a period with a clock change has an hour
-                # more or less. In UTC, because Python subtracts two times
-                # of the same zone by their clock and misses the change.
-                period_hours = (
-                    _local_midnight(this_period[1], zone).astimezone(timezone.utc)
-                    - _local_midnight(this_period[0], zone).astimezone(timezone.utc)
-                ) / timedelta(hours=1)
+            if local_day != day:
+                day = local_day
+                # A day's share of the 60-day service charges, over its
+                # 23, 24 or 25 hours.
+                per_hour_fixed = service_charge(prices, settings, 1) / _hours_between(
+                    day, day + timedelta(days=1), zone
+                )
+                this_period = periods.containing(day)
+                if this_period != period:
+                    period, used_m3 = this_period, 0.0
+                    rates = period_rates(this_period, settings)
+                    limits = block_limits(this_period.days, settings.dwellings)
             m3 = (liters.get(hour) or 0.0) / 1000
-            cost = service_charge(prices, settings, days) / period_hours + variable_charge(
-                prices, settings, limits, is_summer(day), used_m3, used_m3 + m3
-            )
+            variable = charge_between(rates, limits, used_m3, used_m3 + m3) if rates else 0.0
             used_m3 += m3
-            costs[hour] = cost * vat
+            costs[hour] = (per_hour_fixed + variable) * vat
         hour += timedelta(hours=1)
     return costs

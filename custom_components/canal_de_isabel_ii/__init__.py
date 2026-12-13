@@ -13,8 +13,8 @@ not kept alive in between.
 """
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Dict, Optional
+from datetime import date, datetime, time
+from typing import Any, Dict, List, Optional
 
 import voluptuous as vol
 
@@ -32,6 +32,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import AuthError, CanalIsabelIIAPI
 from .const import (
+    CONF_BILLING_PERIODS,
     CONF_CONTRACTS,
     CONF_COST,
     CONF_COST_BUILT,
@@ -43,6 +44,7 @@ from .const import (
     CONF_METER_MM,
     CONF_PASSWORD,
     CONF_PROFILE,
+    CONF_SERVICES,
     CONF_SESSION_SET_AT,
     CONF_SUPPLEMENT,
     CONF_VAT,
@@ -68,7 +70,8 @@ from .const import (
 from .csv_parser import hourly_totals
 from .session_log import SessionTracker, session_store
 from .statistics import async_import_consumption, async_import_cost, async_move_hours_back
-from .tariff import TariffSettings
+from .invoice_parser import Periods
+from .tariff import PORTAL_TZ, PRICES, SERVICES, BillingPeriods, TariffSettings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -305,7 +308,43 @@ def cost_settings(entry: ConfigEntry) -> Optional[TariffSettings]:
         dwellings=int(options.get(CONF_DWELLINGS, default.dwellings)),
         supplement_per_m3=float(options.get(CONF_SUPPLEMENT, default.supplement_per_m3)),
         vat_percent=float(options.get(CONF_VAT, default.vat_percent)),
+        services=tuple(options.get(CONF_SERVICES, SERVICES)),
     )
+
+
+def billing_periods(entry: ConfigEntry, contract: str) -> BillingPeriods:
+    """The billing periods of a contract's bills, as last read from the portal."""
+    stored = entry.data.get(CONF_BILLING_PERIODS, {}).get(contract, [])
+    return BillingPeriods(
+        (date.fromisoformat(start), date.fromisoformat(end)) for start, end in stored
+    )
+
+
+def _store_billing_periods(
+    hass: HomeAssistant, entry: ConfigEntry, read: Periods
+) -> Dict[str, datetime]:
+    """Keep the billing periods just read. Returns, by contract, from when
+    the costs have to be worked out again because the periods changed: a new
+    bill ends the period that was being estimated.
+    """
+    first_prices = PRICES[0].valid_from
+    stored: Dict[str, List[List[str]]] = dict(entry.data.get(CONF_BILLING_PERIODS, {}))
+    changed: Dict[str, datetime] = {}
+    for contract, periods in read.items():
+        # Periods over before the first known prices cost nothing anyway.
+        kept = [[start.isoformat(), end.isoformat()] for start, end in periods if end > first_prices]
+        before = {tuple(period) for period in stored.get(contract, [])}
+        differ = before ^ {tuple(period) for period in kept}
+        if not differ:
+            continue
+        stored[contract] = kept
+        earliest = min(date.fromisoformat(start) for start, _ in differ)
+        changed[contract] = datetime.combine(earliest, time(), tzinfo=PORTAL_TZ)
+    if changed:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_BILLING_PERIODS: stored}
+        )
+    return changed
 
 
 async def _async_update_costs(
@@ -313,9 +352,9 @@ async def _async_update_costs(
 ) -> None:
     """Bring the cost statistics up to date with the stored consumption.
 
-    since: {contract: earliest hour just imported}. With settings or prices
-    other than those the stored costs were worked out with, every contract
-    is costed again from its first hour.
+    since: {contract: earliest hour whose consumption or billing period
+    changed}. With settings or prices other than those the stored costs were
+    worked out with, every contract is costed again from its first hour.
     """
     settings = cost_settings(entry)
     if settings is None:
@@ -332,7 +371,13 @@ async def _async_update_costs(
     done = True
     for contract in contracts:
         try:
-            await async_import_cost(hass, contract, settings, None if rebuild else since[contract])
+            await async_import_cost(
+                hass,
+                contract,
+                settings,
+                billing_periods(entry, contract),
+                None if rebuild else since[contract],
+            )
         except Exception:  # pylint: disable=broad-except
             done = False
             _LOGGER.exception("Could not work out the cost for contract %s", contract)
@@ -408,6 +453,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             updates[CONF_CONTRACTS] = contracts
         if updates:
             hass.config_entries.async_update_entry(entry, data={**entry.data, **updates})
+        if cost_settings(entry) is not None:
+            # The bills say where each billing period starts and ends. Without
+            # them the stored periods are kept, and the costs estimated with
+            # them stay until the bills can be read.
+            try:
+                read = await hass.async_add_executor_job(api.get_billing_periods)
+            except Exception as err:  # pylint: disable=broad-except
+                _LOGGER.warning("Could not read the billing periods from the bills: %s", err)
+            else:
+                known = set(entry.data.get(CONF_CONTRACTS, []))
+                read = {contract: periods for contract, periods in read.items() if contract in known}
+                for contract, start in _store_billing_periods(hass, entry, read).items():
+                    since[contract] = min(since.get(contract, start), start)
         await _async_update_costs(hass, entry, since)
         return data
 

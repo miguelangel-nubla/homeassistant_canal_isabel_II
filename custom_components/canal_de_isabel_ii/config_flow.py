@@ -34,6 +34,7 @@ from .const import (
     CONF_METER_MM,
     CONF_PASSWORD,
     CONF_PROFILE,
+    CONF_SERVICES,
     CONF_SUPPLEMENT,
     CONF_VAT,
     DEFAULT_NAME,
@@ -41,7 +42,7 @@ from .const import (
     DOMAIN,
     PROFILES,
 )
-from .tariff import TariffSettings
+from .tariff import SERVICES, TariffSettings
 
 
 def _schema(defaults: Mapping[str, Any]) -> vol.Schema:
@@ -91,6 +92,16 @@ def _options_schema(options: Mapping[str, Any]) -> vol.Schema:
                 CONF_DWELLINGS, default=options.get(CONF_DWELLINGS, default.dwellings)
             ): _number(1, 500, 1, ""),
             vol.Required(
+                CONF_SERVICES, default=list(options.get(CONF_SERVICES, SERVICES))
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(SERVICES),
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                    translation_key=CONF_SERVICES,
+                )
+            ),
+            vol.Required(
                 CONF_SUPPLEMENT, default=options.get(CONF_SUPPLEMENT, default.supplement_per_m3)
             ): _number(0, 10, "any", "€/m³"),
             vol.Required(CONF_VAT, default=options.get(CONF_VAT, default.vat_percent)): _number(
@@ -111,18 +122,28 @@ class OptionsFlow(OptionsFlowWithReload):
         self, user_input: Optional[Dict[str, Any]] = None
     ) -> ConfigFlowResult:
         """Turn the estimate on or off and describe the supply."""
-        if user_input is not None:
+        errors: Dict[str, str] = {}
+        if user_input is not None and not user_input.get(CONF_SERVICES):
+            errors[CONF_SERVICES] = "services_required"
+        elif user_input is not None:
             return self.async_create_entry(
                 data={
                     CONF_COST: bool(user_input[CONF_COST]),
                     CONF_METER_MM: int(user_input[CONF_METER_MM]),
                     CONF_DWELLINGS: int(user_input[CONF_DWELLINGS]),
+                    CONF_SERVICES: [
+                        service for service in SERVICES if service in user_input[CONF_SERVICES]
+                    ],
                     CONF_SUPPLEMENT: float(user_input[CONF_SUPPLEMENT]),
                     CONF_VAT: float(user_input[CONF_VAT]),
                 }
             )
         return self.async_show_form(
-            step_id="init", data_schema=_options_schema(self.config_entry.options)
+            step_id="init",
+            data_schema=_options_schema(
+                {**self.config_entry.options, **(user_input or {})}
+            ),
+            errors=errors,
         )
 
 

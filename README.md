@@ -134,20 +134,23 @@ La integración puede estimar lo que cuesta el agua con la tarifa doméstica del
    |------|--------------------------|----------------|
    | **Calibre del contador** | «Diámetro» o «Calibre», en mm | 15 |
    | **Número de viviendas** | Viviendas, locales y usos comunes que abastece el contador | 1 |
+   | **Servicios que presta el Canal** | Los servicios (aducción, distribución, alcantarillado, depuración) que factura el Canal. Desmarca los que presta tu ayuntamiento | Todos |
    | **Cuotas suplementarias** | Suma de las cuotas suplementarias por m³ de tu ayuntamiento (alcantarillado, distribución), si las hay | 0 |
    | **IVA** | Tipo de IVA | 10 % |
 
 3. En el panel de Energía, edita la fuente de agua y, en los costes, elige la opción de una entidad que registra los costes totales y la estadística **Canal de Isabel II `<contrato>` (€)**.
 
-El coste se calcula a partir del consumo ya guardado, sin descargar nada más: al activarlo se calcula todo el histórico, y cada descarga añade lo nuevo. Si cambias los datos, el histórico se recalcula entero.
+El coste se calcula a partir del consumo ya guardado: al activarlo se calcula todo el histórico, y cada descarga añade lo nuevo. Si cambias los datos, el histórico se recalcula entero.
 
-Los precios son los de la [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), que fija los de cada año desde el 1 de junio de 2025 hasta 2030, y las reglas las del [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): cuatro bloques de consumo cada dos meses, la tarifa de verano (del 1 de junio al 30 de septiembre), las cuotas de servicio según el calibre y las viviendas, y el IVA. Las cuotas de servicio se reparten por igual entre todas las horas, y cada hora paga el precio del bloque en el que va el periodo, así que las horas en las que más se gasta son las más caras.
+Los periodos de facturación son los de tus facturas: en cada descarga la integración lee la lista de facturas del portal (**Facturas**), solo mientras el coste está activado. El periodo en curso, que aún no tiene factura, se toma de 60 días desde la última lectura; cuando llega su factura, ese periodo se recalcula con sus fechas reales. Si la lista de facturas no se puede leer, se siguen usando los periodos ya leídos (y, si nunca se han leído, pares de meses naturales).
+
+Los precios son los de la [Orden 2107/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-3.PDF) (BOCM 129, 31-05-2025), que fija los de cada año desde el 1 de junio de 2025 hasta 2030, y las reglas las del [Decreto 29/2025](https://www.bocm.es/boletin/CM_Orden_BOCM/2025/05/31/BOCM-20250531-1.PDF): cuatro bloques de consumo cada dos meses, ajustados a los días reales del periodo; la tarifa de verano de la aducción (del 1 de junio al 30 de septiembre), que en un periodo con días de invierno y de verano se reparte según los días de cada uno, igual que un cambio de precios el 1 de enero; las cuotas de servicio según el calibre y las viviendas, prorrateadas por días; y el IVA. Las cuotas de servicio se reparten por igual entre todas las horas de cada día, y cada hora paga el precio del bloque en el que va el periodo, así que las horas en las que más se gasta son las más caras.
 
 Es una estimación, no la factura:
 
-- El Canal lee el contador cada dos meses más o menos, en fechas suyas. La integración toma como periodos de facturación pares de meses naturales (enero-febrero, marzo-abril...), así que el reparto entre una factura y la siguiente puede no coincidir.
-- No aplica bonificaciones (familia numerosa, exención social, ahorro de consumo...).
-- Es la tarifa de un contador que abastece a viviendas con su propio contador o a una sola. En una finca con un único contador para varias viviendas, la cuota de servicio es algo distinta.
+- Es la tarifa publicada: no aplica bonificaciones (familia numerosa, exención social, ahorro de consumo...) ni descuentos de tu contrato.
+- Hasta que llega la factura del periodo en curso, su duración es una suposición (60 días), y con ella los límites de los bloques.
+- La factura redondea cada línea al céntimo y el consumo a m³ enteros; la estimación no.
 - Antes del 1 de junio de 2025 no hay coste.
 
 > [!IMPORTANT]

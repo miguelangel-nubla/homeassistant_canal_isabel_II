@@ -14,12 +14,14 @@ from urllib3.util.ssl_ import create_urllib3_context
 from typing import Dict, List, Optional, Tuple
 from .const import (
     BASE_URL,
+    BILLS_URL,
     CONSUMPTION_URL,
     SESSION_ERROR,
     SESSION_EXPIRED,
     SESSION_OK,
 )
 from .csv_parser import PORTAL_TZ, Reading, decode_csv, parse_csv
+from .invoice_parser import Periods, parse_invoice_csv
 from .meter_parser import MeterSummary, parse_meter_summary
 
 _LOGGER = logging.getLogger(__name__)
@@ -147,6 +149,49 @@ class CanalIsabelIIAPI:
             return self._fetch_consumption_data(days)
         except requests.RequestException as err:
             raise PortalError(f"Error talking to the portal: {err}") from err
+
+    def get_billing_periods(self) -> Periods:
+        """The billing periods of the account's bills, by contract.
+
+        Read from the CSV export of the bills page. Raises AuthError if the
+        session is not accepted and PortalError for anything else.
+        """
+        try:
+            response = self._http.get(BILLS_URL, timeout=30, allow_redirects=True)
+            if response.status_code in (401, 403) or "login" in response.url:
+                raise AuthError("Authentication failed on the bills page")
+            if response.status_code != 200:
+                raise PortalError(f"Bills page returned HTTP {response.status_code}")
+            soup = BeautifulSoup(response.text, "html.parser")
+            link = soup.find(
+                "a",
+                href=lambda x: x
+                and "listadoFacturasConsumo" in x
+                and "export" in x
+                and "fileFormat=CSV" in x,
+            )
+            if not link:
+                raise PortalError("No CSV export link on the bills page")
+            url = urljoin(response.url, link["href"])
+            csv_response = self._http.get(url, timeout=60)
+            if "login" in csv_response.url:
+                raise AuthError("Authentication failed downloading the bills")
+            csv_response.raise_for_status()
+        except requests.RequestException as err:
+            raise PortalError(f"Error talking to the portal: {err}") from err
+        text = decode_csv(csv_response.content)
+        if text.lstrip()[:1] == "<":
+            raise PortalError("The bills export returned a page instead of CSV")
+        try:
+            periods = parse_invoice_csv(text)
+        except ValueError as err:
+            raise PortalError(str(err)) from err
+        _LOGGER.debug(
+            "Read the billing periods of %s bills of %s contracts",
+            sum(len(found) for found in periods.values()),
+            len(periods),
+        )
+        return periods
 
     def _fetch_consumption_data(self, days: Optional[int]) -> PortalData:
         # 1. The consumption page: its form, and the contracts of the account.

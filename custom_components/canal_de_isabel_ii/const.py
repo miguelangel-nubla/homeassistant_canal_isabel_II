@@ -30,9 +30,14 @@ CONF_METER_MM = "meter_mm"
 CONF_DWELLINGS = "dwellings"
 CONF_SUPPLEMENT = "supplement_per_m3"
 CONF_VAT = "vat_percent"
+# The services Canal provides where the supply is (tariff.SERVICES).
+CONF_SERVICES = "services"
 # The key (TariffSettings.key) of the settings and prices the stored costs
 # were worked out with. Any other key works them out again.
 CONF_COST_BUILT = "cost_built"
+# The billing periods of the bills, by contract: {contract: [[start, end],
+# ...]} in ISO dates. Read from the portal while the cost is estimated.
+CONF_BILLING_PERIODS = "billing_periods"
 
 # Days of hourly data requested: the whole year the first time, then a
 # window wide enough to cover a long outage and readings published late.
@@ -77,3 +82,5 @@ HELPER_DOCS_URL = (
 
 BASE_URL = "https://oficinavirtual.canaldeisabelsegunda.es"
 CONSUMPTION_URL = f"{BASE_URL}/group/ovir/consumo"
+# The list of bills, whose CSV export gives the billing periods.
+BILLS_URL = f"{BASE_URL}/group/ovir/facturas-y-consumo"

@@ -1,5 +1,5 @@
 """Set the integration up in a real Home Assistant with a fake portal."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -34,7 +34,13 @@ from custom_components.canal_de_isabel_ii.statistics import (
     async_import_consumption,
     async_move_hours_back,
 )
-from custom_components.canal_de_isabel_ii.tariff import TariffSettings, hourly_costs
+from custom_components.canal_de_isabel_ii.tariff import (
+    DEPURACION,
+    SERVICES,
+    BillingPeriods,
+    TariffSettings,
+    hourly_costs,
+)
 
 CONTRACT = "999000001"
 STATISTIC_ID = f"{DOMAIN}:consumption_{CONTRACT}"
@@ -73,6 +79,16 @@ class FakePortal:
 
     requested_days = []
     broken = False
+    # What the bills page says: {contract: [(start, end), ...]}.
+    bills = {}
+    bills_broken = False
+    bills_read = 0
+
+    def get_billing_periods(self):
+        FakePortal.bills_read += 1
+        if FakePortal.bills_broken:
+            raise PortalError("No CSV export link on the bills page")
+        return self.bills
 
     def get_consumption_data(self, days=None):
         FakePortal.requested_days.append(days)
@@ -88,6 +104,9 @@ def portal():
     FakePortal.data = PortalData(readings=readings(0, [10, 20, 30]), meter=METER)
     FakePortal.requested_days = []
     FakePortal.broken = False
+    FakePortal.bills = {}
+    FakePortal.bills_broken = False
+    FakePortal.bills_read = 0
     with patch("custom_components.canal_de_isabel_ii.CanalIsabelIIAPI", FakePortal):
         yield FakePortal
 
@@ -502,7 +521,14 @@ async def test_no_issue_while_nothing_is_wanted(recorder_mock, hass, portal, fre
 
 
 COST_ID = f"{DOMAIN}:cost_{CONTRACT}"
-COST_OPTIONS = {"cost": True, "meter_mm": 15, "dwellings": 1, "supplement_per_m3": 0, "vat_percent": 10}
+COST_OPTIONS = {
+    "cost": True,
+    "meter_mm": 15,
+    "dwellings": 1,
+    "services": list(SERVICES),
+    "supplement_per_m3": 0,
+    "vat_percent": 10,
+}
 
 
 async def cost_rows(hass):
@@ -516,9 +542,13 @@ async def cost_rows(hass):
     ]
 
 
-def assert_costs(rows, liters, settings=TariffSettings()):
+def assert_costs(rows, liters, settings=TariffSettings(), billed=()):
     """The rows are what the tariff says the liters of hours 0, 1... cost."""
-    costs = hourly_costs({T0 + timedelta(hours=hour): value for hour, value in enumerate(liters)}, settings)
+    costs = hourly_costs(
+        {T0 + timedelta(hours=hour): value for hour, value in enumerate(liters)},
+        settings,
+        BillingPeriods(billed),
+    )
     assert [hour for hour, _, _ in rows] == list(range(len(liters)))
     running = 0.0
     for (_, state, total), cost in zip(rows, (costs[hour] for hour in sorted(costs))):
@@ -584,3 +614,72 @@ async def test_new_cost_settings_work_the_history_out_again(recorder_mock, hass,
     # ...and are worked out again when it is turned back on.
     await set_options(hass, entry)
     assert_costs(await cost_rows(hass), [10, 20, 30, 40])
+
+
+# T0 (1 April 2026) falls in the period after the bill of 23 January - 27
+# March. Until its own bill comes it is taken to last 60 days: blocks up to
+# 20 and 40 m³. Its bill says 63 days: 21 and 42 m³. Calendar pairs of months
+# would make it March-April, 61 days: 20 and 41 m³. 41 m³ in three hours tells
+# the three apart.
+BIG = [19_000, 2_000, 20_000]
+JANUARY_BILL = (date(2026, 1, 23), date(2026, 3, 27))
+APRIL_BILL = (date(2026, 3, 27), date(2026, 5, 29))
+
+
+async def test_the_cost_follows_the_billing_periods_of_the_bills(recorder_mock, hass, portal):
+    portal.data = PortalData(readings=readings(0, BIG), meter=None)
+    portal.bills = {CONTRACT: [JANUARY_BILL], "999000002": [APRIL_BILL]}
+    entry = await setup_entry(hass)
+    assert portal.bills_read == 0  # not while the cost is off
+    await set_options(hass, entry)
+
+    assert entry.data["billing_periods"] == {CONTRACT: [["2026-01-23", "2026-03-27"]]}
+    rows = await cost_rows(hass)
+    assert_costs(rows, BIG, billed=[JANUARY_BILL])
+    with pytest.raises(AssertionError):
+        assert_costs(rows, BIG)  # calendar pairs of months would differ
+
+    # The bill of the period being estimated comes: it is costed again.
+    portal.bills = {CONTRACT: [JANUARY_BILL, APRIL_BILL]}
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    rows = await cost_rows(hass)
+    assert_costs(rows, BIG, billed=[JANUARY_BILL, APRIL_BILL])
+    with pytest.raises(AssertionError):
+        assert_costs(rows, BIG, billed=[JANUARY_BILL])
+
+    # Restarted, the stored periods are used without reading the bills.
+    portal.bills_broken = True
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert_costs(await cost_rows(hass), BIG, billed=[JANUARY_BILL, APRIL_BILL])
+
+
+async def test_unreadable_bills_do_not_stop_the_cost(recorder_mock, hass, portal, caplog):
+    portal.data = PortalData(readings=readings(0, BIG), meter=None)
+    portal.bills_broken = True
+    entry = await setup_entry(hass)
+    await set_options(hass, entry)
+
+    assert "Could not read the billing periods" in caplog.text
+    assert "billing_periods" not in entry.data
+    assert_costs(await cost_rows(hass), BIG)
+
+
+async def test_services_the_town_hall_provides_are_not_costed(recorder_mock, hass, portal):
+    entry = await setup_entry(hass)
+    services = [service for service in SERVICES if service != DEPURACION]
+    await set_options(hass, entry, services=services)
+    settings = TariffSettings(services=tuple(services))
+    assert_costs(await cost_rows(hass), [10, 20, 30], settings)
+    assert entry.data["cost_built"] == settings.key()
+
+
+async def test_the_cost_needs_at_least_one_service(recorder_mock, hass, portal):
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**COST_OPTIONS, "services": []}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"services": "services_required"}
