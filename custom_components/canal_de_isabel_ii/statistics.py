@@ -178,6 +178,17 @@ def _write(hass: HomeAssistant, metadata: StatisticMetaData, rows) -> None:
     )
 
 
+async def async_stored_contracts(hass: HomeAssistant) -> list:
+    """The contracts that have a consumption statistic, by its id."""
+    prefix = f"{DOMAIN}:consumption_"
+    listed = await async_list_statistic_ids(hass, statistic_type="sum")
+    return sorted(
+        statistic["statistic_id"][len(prefix):]
+        for statistic in listed
+        if statistic["statistic_id"].startswith(prefix)
+    )
+
+
 async def _async_stored_hours(
     hass: HomeAssistant, statistic_id: str, since: datetime
 ) -> Dict[datetime, float]:

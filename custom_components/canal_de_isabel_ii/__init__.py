@@ -69,7 +69,12 @@ from .const import (
 )
 from .csv_parser import hourly_totals
 from .session_log import SessionTracker, session_store
-from .statistics import async_import_consumption, async_import_cost, async_move_hours_back
+from .statistics import (
+    async_import_consumption,
+    async_import_cost,
+    async_move_hours_back,
+    async_stored_contracts,
+)
 from .invoice_parser import Periods
 from .tariff import PORTAL_TZ, PRICES, SERVICES, BillingPeriods, TariffSettings
 
@@ -367,7 +372,17 @@ async def _async_update_costs(
         return
     key = settings.key()
     rebuild = entry.data.get(CONF_COST_BUILT) != key
-    contracts = entry.data.get(CONF_CONTRACTS, []) if rebuild else sorted(since)
+    if not rebuild:
+        contracts = sorted(since)
+    elif CONF_CONTRACTS in entry.data:
+        contracts = entry.data[CONF_CONTRACTS]
+    elif len(hass.config_entries.async_entries(DOMAIN)) == 1:
+        # Updated from a version that did not note the contracts, and
+        # nothing has been downloaded since: the consumption already stored
+        # says which they are. With several accounts it cannot tell whose.
+        contracts = await async_stored_contracts(hass)
+    else:
+        contracts = []
     done = True
     for contract in contracts:
         try:

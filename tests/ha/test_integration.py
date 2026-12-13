@@ -655,6 +655,21 @@ async def test_the_cost_follows_the_billing_periods_of_the_bills(recorder_mock, 
     assert_costs(await cost_rows(hass), BIG, billed=[JANUARY_BILL, APRIL_BILL])
 
 
+async def test_after_an_update_the_cost_is_worked_out_before_any_download(recorder_mock, hass, portal):
+    # Consumption stored by a version that did not note the contracts (and
+    # stored each hour one hour late, which the first start puts right), and
+    # the portal out of reach since the update.
+    await async_import_consumption(hass, CONTRACT, {T0 + timedelta(hours=h + 1): v for h, v in enumerate([10, 20, 30])})
+    hass.data.pop("canal_de_isabel_ii_written_statistics")  # as after a restart
+    portal.broken = True
+    entry = await setup_entry(hass)
+    assert "contracts" not in entry.data
+
+    await set_options(hass, entry)
+    assert_costs(await cost_rows(hass), [10, 20, 30])
+    assert entry.data["cost_built"] == TariffSettings().key()
+
+
 async def test_unreadable_bills_do_not_stop_the_cost(recorder_mock, hass, portal, caplog):
     portal.data = PortalData(readings=readings(0, BIG), meter=None)
     portal.bills_broken = True
