@@ -6,6 +6,9 @@
 # Prints "tag=v<version>" when it has started a release (the version is
 # bumped on main, the release prepared as a draft and its tag pushed), and
 # nothing when there is no need. Everything else goes to standard error.
+#
+# The notes are in Spanish first and then in English, like every release
+# (AGENTS.md).
 set -eu
 : "${IMAGE:?}" "${GH_TOKEN:?}"
 
@@ -36,7 +39,13 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git commit -q -am "chore: version $VERSION (session helper rebuilt with Chromium $NEW)" >&2
 git push -q origin HEAD:main >&2
 
-gh release create "$TAG" --draft --target main --title "$TAG" --notes "Maintenance release: the session helper's image is rebuilt with the current Chromium ($OLD → $NEW), so that the browser that logs in to the virtual office does not grow old.
+gh release create "$TAG" --draft --target main --title "$TAG" --notes "Versión de mantenimiento: la imagen del ayudante de sesión se reconstruye con el Chromium actual ($OLD → $NEW), para que el navegador que inicia sesión en la oficina virtual no se quede anticuado.
+
+Sin más cambios. Actualiza el ayudante de sesión; en la integración solo cambia el número de versión.
+
+---
+
+Maintenance release: the session helper's image is rebuilt with the current Chromium ($OLD → $NEW), so that the browser that logs in to the virtual office does not grow old.
 
 No other changes. Update the session helper; the integration only changes its version number." >&2
 git push -q origin "HEAD:refs/tags/$TAG" >&2

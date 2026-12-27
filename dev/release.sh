@@ -6,7 +6,9 @@
 #   dev/release.sh v2026.11.10 notes.md          a release
 #   dev/release.sh v2026.11.10-rc.1 notes.md     a pre-release (not offered as an update)
 #
-# The notes file is what people read on the release page.
+# The notes file is what people read on the release page and in Home
+# Assistant's update notice: Spanish first, then the same in English after a
+# "---" line (AGENTS.md).
 set -eu
 TAG="${1:?usage: dev/release.sh v<version> <notes file>}"
 NOTES="${2:?usage: dev/release.sh v<version> <notes file>}"

@@ -81,7 +81,7 @@ dev/haos.sh stop
 ## Releasing
 
 1. Set `version` in `custom_components/canal_de_isabel_ii/manifest.json` and merge.
-2. Write the release notes in a file and run `dev/release.sh v<version> <notes file>` from an up-to-date `main`.
+2. Write the release notes in a file, in Spanish first and then the same in English after a `---` line, and run `dev/release.sh v<version> <notes file>` from an up-to-date `main`.
 
 The script prepares the release as a draft and pushes the tag. The workflow "Session helper image" then runs the helper's end-to-end test, builds the image tagged `<version>`, and only after that publishes the release and tells [`hassio-repository`](https://github.com/miguelangel-nubla/hassio-repository) to pick up the new add-on version (secret `DISPATCH_TOKEN`). It takes about eight minutes.
 
